@@ -28,7 +28,7 @@ This is the source of truth for design, current decisions and what comes next. U
 
 ## Open decisions
 
-- **Platforms.** Linux first (Fedora/KDE). Windows and macOS only if the app is distributed, which also brings signing and installers (#37, #38).
+- **Platforms.** Linux first (Fedora/KDE). On Arch and CachyOS a pacman package (`packaging/PKGBUILD`) runs on the distribution's Python, Qt (`pyside6`) and libraries instead of a venv from PyPI, with `python-rawpy` and `python-tokenizers` from the AUR. Windows and macOS only if the app is distributed, which also brings signing and installers (#37, #38).
 - **Sidecar conflicts.** When both the library and a sidecar changed since they last agreed, the newer whole state wins, compared by wall clock, so a machine whose clock is ahead wins (#103). The edits it replaces are kept as virtual copies, and a sidecar with a damaged or newer edit is refused, named. A per-group time, or a change counter with a machine id, would merge instead of replacing.
 - **Deleting rejected photos.** Allowed or not, given that originals are read-only (#88).
 

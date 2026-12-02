@@ -536,7 +536,9 @@ def test_gentle_exiftool_is_niced(tmp_path):
 
     child = subprocess.Popen(["sleep", "30"])
     try:
-        assert os.getpriority(os.PRIO_PROCESS, child.pid) == 0
+        # The child starts at the tests' own niceness, not always 0: CachyOS's ananicy-cpp,
+        # for one, runs desktop sessions below it
+        assert os.getpriority(os.PRIO_PROCESS, child.pid) == os.getpriority(os.PRIO_PROCESS, 0)
         metadata.lower_priority(child.pid)
         assert os.getpriority(os.PRIO_PROCESS, child.pid) == metadata._NICE
         if shutil.which("ionice"):

@@ -1,0 +1,63 @@
+# Maintainer: Joonas Kitunen
+
+# `lumina` is taken in the AUR (another app), so the package has the repository's name;
+# the command, module, desktop entry and icon are still `lumina`
+pkgname=lumina-photolibrary
+_name=lumina
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Local desktop photo library with semantic search and a non-destructive editor"
+arch=('any')
+url="https://github.com/joonaskit/lumina_photolibrary"
+license=('Apache-2.0')
+# Every dependency but two is in Arch's repositories. python-rawpy is in the AUR only, and
+# python-tokenizers too (CachyOS has it in its own repository): an AUR helper (paru, yay)
+# builds them, or makepkg in their AUR checkouts first
+depends=(
+  'python'
+  'pyside6'
+  'python-numpy'
+  'python-pillow'
+  'python-pillow-heif'  # with Arch's libheif, which decodes HEVC (iPhone photos)
+  'python-opencv'
+  'python-onnxruntime'  # provided by python-onnxruntime-cpu, -cuda or -rocm
+  'python-tokenizers'   # AUR on Arch
+  'python-rawpy'        # AUR; built against Arch's libraw
+  'perl-image-exiftool' # metadata; without it photos are listed but their details not read
+  'lensfun'             # lens corrections read its XML data in /usr/share/lensfun
+  'hicolor-icon-theme'
+)
+optdepends=(
+  'python-gphoto2: a camera on USB, for tethering and importing from it'
+  'rawtherapee: its DCP camera profiles, in /usr/share/rawtherapee/dcpprofiles'
+)
+makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+checkdepends=('python-pytest' 'python-pytest-qt' 'desktop-file-utils')
+# Built from the release tag, so no checksum: the tag is the version
+source=("$pkgname::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname"
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "$pkgname"
+  desktop-file-validate "data/$_name.desktop"
+  # The whole suite (about five minutes; makepkg --nocheck skips it) against the packaged
+  # libraries. tests/conftest.py makes it offscreen and gives it a home of its own. exiftool
+  # and lensfun are dependencies, so a test that needs them fails rather than skipping
+  PYTHONPATH="$PWD/src" LUMINA_REQUIRE_EXIFTOOL=1 LUMINA_REQUIRE_LENSFUN=1 \
+    python -m pytest -p no:cacheprovider -q
+}
+
+package() {
+  cd "$pkgname"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+
+  install -Dm644 "data/$_name.desktop" "$pkgdir/usr/share/applications/$_name.desktop"
+  install -Dm644 "icons/$_name.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$_name.svg"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+}
