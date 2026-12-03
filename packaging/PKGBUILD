@@ -39,6 +39,8 @@ sha256sums=('SKIP')
 
 build() {
   cd "$pkgname"
+  # makepkg keeps the checkout between builds: an earlier version's wheel must not be left
+  rm -rf dist
   python -m build --wheel --no-isolation
 }
 
@@ -55,7 +57,7 @@ check() {
 
 package() {
   cd "$pkgname"
-  python -m installer --destdir="$pkgdir" dist/*.whl
+  python -m installer --destdir="$pkgdir" "dist/$_name-$pkgver-py3-none-any.whl"
 
   install -Dm644 "data/$_name.desktop" "$pkgdir/usr/share/applications/$_name.desktop"
   install -Dm644 "icons/$_name.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$_name.svg"
