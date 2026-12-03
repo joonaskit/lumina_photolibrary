@@ -112,6 +112,13 @@ def make_service(tmp_path, mounts, qtbot):
         service.close()
         if service.jobs.future is not None:
             service.jobs.future.result(timeout=TIMEOUT / 1000)
+    if made:
+        from PySide6.QtCore import QCoreApplication, QEvent
+
+        # Results queued while closing (the writer makes its queued writes) would reach
+        # the windows, closed but not yet deleted, when pytest-qt cleans up after this
+        # teardown, and read the closed database. The app's event loop has ended by then.
+        QCoreApplication.removePostedEvents(None, QEvent.Type.MetaCall)
 
 
 @pytest.fixture(autouse=True)
