@@ -4,7 +4,7 @@
 # the command, module, desktop entry and icon are still `lumina`
 pkgname=lumina-photolibrary
 _name=lumina
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Local desktop photo library with semantic search and a non-destructive editor"
 arch=('any')
@@ -46,11 +46,9 @@ check() {
   cd "$pkgname"
   desktop-file-validate "data/$_name.desktop"
   # The whole suite (about five minutes; makepkg --nocheck skips it) against the packaged
-  # libraries, in a home of its own (tests/conftest.py). Offscreen here as well: a session
-  # that sets QT_QPA_PLATFORM=wayland (niri) would otherwise get the tests' windows with
-  # 0.1.0's conftest. exiftool and lensfun are dependencies, so a test that needs them
-  # fails rather than skipping
-  QT_QPA_PLATFORM=offscreen PYTHONPATH="$PWD/src" \
+  # libraries, offscreen and in a home of its own (tests/conftest.py). exiftool and lensfun
+  # are dependencies, so a test that needs them fails rather than skipping
+  PYTHONPATH="$PWD/src" \
     LUMINA_REQUIRE_EXIFTOOL=1 LUMINA_REQUIRE_LENSFUN=1 \
     python -m pytest -p no:cacheprovider -q
 }
