@@ -16,6 +16,13 @@ On Fedora, from a clone:
 
 It makes a venv with what the app needs, installs exiftool and lensfun (the lens database) with dnf if they are missing, puts `lumina` in `~/.local/bin`, and adds Lumina with its icon to the app launcher. Run it again after pulling to update. Then start Lumina from the launcher, or `lumina [PATH...]` from a terminal.
 
+On Arch (and CachyOS), as a pacman package built from a release tag: two dependencies, `python-rawpy` and `python-tokenizers`, come from the AUR, so build those first with an AUR helper. See [packaging/README.md](packaging/README.md).
+
+```sh
+paru -S --asdeps python-rawpy python-tokenizers
+cd packaging && makepkg -si
+```
+
 For development, the tests and the linter:
 
 ```sh

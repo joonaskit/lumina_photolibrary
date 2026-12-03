@@ -13,3 +13,9 @@ poc_streamlit_upload/
 
 # Claude Code settings are per machine
 .claude/
+
+# makepkg output
+packaging/src/
+packaging/pkg/
+packaging/*.pkg.tar.zst
+packaging/lumina-photolibrary/

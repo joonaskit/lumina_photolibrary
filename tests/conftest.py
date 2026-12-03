@@ -9,8 +9,9 @@ import pytest
 # On CI exiftool is installed, and a test that needs it must not pass by being skipped
 _REQUIRE_EXIFTOOL = os.environ.get("LUMINA_REQUIRE_EXIFTOOL") == "1"
 
-# UI tests must not open windows on the developer's desktop
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# UI tests must not open windows on the developer's desktop, even in a session that sets
+# QT_QPA_PLATFORM itself (niri's and others' set it to wayland)
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 # Tests never touch the real home directory, its settings or a real photo library
 _home = tempfile.mkdtemp(prefix="lumina-test-home-")
