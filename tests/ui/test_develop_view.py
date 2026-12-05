@@ -1111,3 +1111,47 @@ def test_the_strip_follows_the_density(qtbot, window):
     compact = strip.width()
     style.set_density("comfortable", QApplication.instance())
     assert strip.width() == style.gap(ScrollStrip.WIDTH) > compact
+
+
+# The histogram and the clipping warning (#81)
+
+
+def test_the_histogram_lights_the_corners_that_clip():
+    from lumina.ui.histogram import CLIPPED, clipped
+
+    flat = [0] * 256
+    red, green, blue = list(flat), list(flat), list(flat)
+    red[128], green[128], blue[128] = 1000, 1000, 1000
+    assert clipped(red, green, blue) == ((), ())
+    red[255] = green[255] = 100
+    blue[0] = 100
+    assert clipped(red, green, blue) == (("blue",), ("red", "green"))
+    # Under the share it takes, not lit
+    tiny = list(flat)
+    tiny[128], tiny[255] = 1_000_000, int(1_000_000 * CLIPPED / 2)
+    assert clipped(tiny, flat, flat) == ((), ())
+
+
+def test_the_develop_histogram_shows_the_render_and_j_shows_the_clipping(qtbot, window):
+    open_editor(qtbot, window)
+    view = window.develop
+    histogram = view.histogram
+    assert histogram.isVisible() and histogram.counts is not None
+    assert sum(histogram.counts[0]) == 300 * 200
+
+    with qtbot.waitSignal(window.session.image_ready, timeout=TIMEOUT):
+        window.session.commit(Params(exposure=5.0))
+    assert histogram.ends[1], "five stops up, the highlights clip"
+
+    with qtbot.waitSignal(window.session.image_ready, timeout=TIMEOUT):
+        press(qtbot, window, Qt.Key.Key_J)
+    assert window.session.is_clipping() and histogram.warning
+    assert view.clipping_action.isChecked()
+
+    # A click on a corner turns it off again
+    with qtbot.waitSignal(window.session.image_ready, timeout=TIMEOUT):
+        corner = histogram.triangles()[1][0]
+        spot = QPoint(round(corner.x()) - 2, round(corner.y()) + 2)
+        qtbot.mouseClick(histogram, Qt.MouseButton.LeftButton, pos=spot)
+    assert not window.session.is_clipping() and not histogram.warning
+    assert not view.clipping_action.isChecked()

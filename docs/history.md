@@ -470,3 +470,7 @@ How each phase and feature was built: what was measured, what was decided and wh
 - **UI:** `ui/masks_panel.py` (list with a switch per mask, Invert, Show Mask, Feather for radial, ten sliders), `ui/mask_frame.py` (handles, hit test, dragging, the tint), `CropImageView` takes the drag. Dragging the radial mask's first radius handle sets its radius and turns it; the second sets only its second radius. `O` toggles the tint. Checked offscreen on a real photo.
 - Left for later: the brush (2), range refinement (3), clarity, sharpening and noise as local controls (4).
 
+**Clipping warnings in Develop (#81).** The live view had a histogram with clipping corners and an overlay; Develop had only the histogram behind the curve.
+- **Shared:** the live view's `Histogram` moved to `ui/histogram.py` and its overlay's masks to `core/edit/clipping.py`; the live view's corners became triangles, lit per colour, as Develop's.
+- **Develop:** the histogram at the top of the panel (`in_panel`: a raised control, not see-through), `J` (Show Clipping) or a click on a corner toggles `DevelopSession.set_clipping`, which renders again with the warning painted in by the worker. Checked offscreen on a generated scene.
+- **Tests:** `tests/core/edit/test_clipping.py` (the masks on a synthetic image, renders and a zoomed part with the warning, the histogram unchanged by it), the session's toggle in `tests/ui/test_develop_session.py`, and the corners and `J` in `tests/ui/test_develop_view.py`.

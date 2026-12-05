@@ -75,6 +75,7 @@ from lumina.ui import mask_frame, settings
 from lumina.ui.controls import ScrollStrip, ValueSlider, wheel_when_focused
 from lumina.ui.crop_frame import dragged, dragged_to_ratio, reshaped
 from lumina.ui.curve_editor import CurveEditor
+from lumina.ui.histogram import Histogram
 from lumina.ui.image_view import ImageView
 from lumina.ui.lens_dialog import LensDialog
 from lumina.ui.masks_panel import MasksPanel
@@ -573,7 +574,17 @@ class DevelopView(QWidget):
         self.overlay_action.triggered.connect(
             lambda: self.masks_panel.set_overlay(not self.masks_panel.overlay)
         )
-        for action in (self.crop_action, self.accept_action, self.overlay_action):
+        # J paints where the photo is clipped over it
+        self.clipping_action = QAction("Show Clipping", self)
+        self.clipping_action.setCheckable(True)
+        self.clipping_action.setShortcut(QKeySequence(Qt.Key.Key_J))
+        self.clipping_action.triggered.connect(lambda: self.toggle_clipping())
+        for action in (
+            self.crop_action,
+            self.accept_action,
+            self.overlay_action,
+            self.clipping_action,
+        ):
             action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             action.setProperty("group", "Develop")
             self.addAction(action)
@@ -583,6 +594,7 @@ class DevelopView(QWidget):
 
         session.params_changed.connect(self._show_params)
         session.before_changed.connect(self.image.set_before)
+        session.clipping_changed.connect(self._show_clipping)
         session.opened.connect(lambda *_size: self._sync_constraint())
         session.lens_changed.connect(self._show_lens)
         session.opened.connect(lambda *_size: session.request_profiles())
@@ -625,6 +637,12 @@ class DevelopView(QWidget):
             root.setSpacing(style.gap(10))
 
         style.follow_density(panel, space)
+
+        # The histogram of what is shown, its corners lit where it clips; a click on one
+        # paints the clipping warning over the photo
+        self.histogram = Histogram(clickable=True, width=None, in_panel=True)
+        self.histogram.warning_clicked.connect(self.toggle_clipping)
+        root.addWidget(self.histogram)
 
         self.before_button = QPushButton("Show Original")
         self.before_button.setCheckable(True)
@@ -1077,8 +1095,8 @@ class DevelopView(QWidget):
             root.removeWidget(self._sections[name])
         for index, name in enumerate(order):
             section = self._sections[name]
-            # After the Show Original button
-            root.insertWidget(1 + index, section)
+            # After the histogram and the Show Original button
+            root.insertWidget(2 + index, section)
             section.setVisible(name not in hidden)
             # Not a change of the user's: it is already what is stored
             section.blockSignals(True)
@@ -1383,6 +1401,10 @@ class DevelopView(QWidget):
     def _on_image(self, image, histogram, kind):
         self.image.set_image(image, self.session.full_size())
         self.curve.set_histogram(histogram)
+        if histogram is None:
+            self.histogram.set_counts()
+        else:
+            self.histogram.set_counts(*histogram[:3])
         if kind == develop.SCREEN:
             # Zoomed, the screen-sized image is scaled up: the photo's own pixels follow
             self._request_region()
@@ -1486,6 +1508,14 @@ class DevelopView(QWidget):
         self._sync_constraint()
 
     # Showing the original
+
+    def toggle_clipping(self):
+        """Paint where the photo is clipped over it, or stop."""
+        self.session.set_clipping(not self.session.is_clipping())
+
+    def _show_clipping(self, on):
+        self.histogram.set_warning(on)
+        self.clipping_action.setChecked(on)
 
     def _update_before(self):
         self.session.set_before(self.before_button.isChecked() or self._held)
