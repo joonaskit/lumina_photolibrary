@@ -13,6 +13,8 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
+from lumina.core.edit import clipping as _clipping
+
 # A frame's histogram is read from this many pixels on its longer side, at most
 _LOOK_SIDE = 480
 
@@ -72,20 +74,10 @@ def decode(jpeg):
         raise ValueError(f"The live view frame can't be read: {error}") from error
 
 
-# The clipping warning's colours, over the frame: red where a colour is at its brightest,
-# blue where all three are at their darkest
-_HIGHLIGHT = (255, 0, 0, 255)
-_SHADOW = (0, 96, 255, 255)
-
-
 def clipping(pixels):
     """The clipping warning for the frame `pixels` (as decode gives): a (height, width,
     4) RGBA array, clear but where it is clipped."""
-    height, width = pixels.shape[:2]
-    out = np.zeros((height, width, 4), np.uint8)
-    out[(pixels >= 255).any(axis=2)] = _HIGHLIGHT
-    out[(pixels <= 0).all(axis=2)] = _SHADOW
-    return out
+    return _clipping.overlay(pixels)
 
 
 def crop_guide(crop, rotate=0, flip_horizontal=False, flip_vertical=False):

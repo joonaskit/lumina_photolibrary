@@ -225,3 +225,62 @@ def test_a_photo_closed_before_its_export_runs_is_decoded_for_it(library, photo,
 
     with Image.open(destination) as image:
         assert image.size == (200, 300)
+
+
+def rgb(image):
+    """A copy of a QImage's pixels: rows of (red, green, blue)."""
+    image = image.convertToFormat(image.Format.Format_RGB888)
+    rows = np.frombuffer(image.constBits(), np.uint8, image.sizeInBytes())
+    rows = rows.reshape(image.height(), image.bytesPerLine())[:, : image.width() * 3]
+    return rows.reshape(image.height(), image.width(), 3).copy()
+
+
+def settled(session, qtbot, change):
+    """The last render after `change`, once no render runs or waits: (image, histogram,
+    kind)."""
+    shown = []
+
+    def keep(*args):
+        shown.append(args)
+
+    session.image_ready.connect(keep)
+    change()
+    qtbot.waitUntil(lambda: bool(shown) and not session._busy, timeout=TIMEOUT)
+    session.image_ready.disconnect(keep)
+    return shown[-1]
+
+
+def test_the_clipping_warning_is_painted_on_the_renders_and_not_in_the_histogram(session, qtbot):
+    image, plain_histogram, _kind = settled(
+        session, qtbot, lambda: session.commit(Params(exposure=5.0))
+    )
+    plain = rgb(image)
+    changes = []
+    session.clipping_changed.connect(changes.append)
+
+    image, histogram, kind = settled(session, qtbot, lambda: session.set_clipping(True))
+
+    assert changes == [True] and session.is_clipping()
+    assert kind == develop.SCREEN
+    # The histogram is of the photo, not of the warning
+    assert np.array_equal(histogram, plain_histogram)
+    # Five stops up, much of it is at the top: painted red there, as it was elsewhere
+    clipped = (plain == 255).any(axis=2)
+    assert clipped.mean() > 0.1
+    warned = rgb(image)
+    assert (warned[clipped] == (255, 0, 0)).all()
+    kept = ~clipped & (plain > 0).any(axis=2)
+    assert np.array_equal(warned[kept], plain[kept])
+    # A moving control keeps it
+    with qtbot.waitSignal(session.image_ready, timeout=TIMEOUT) as moved:
+        session.preview(Params(exposure=6.0))
+    assert moved.args[2] == develop.PROXY
+    assert (rgb(moved.args[0]) == (255, 0, 0)).all(axis=2).mean() > 0.1
+
+    settled(session, qtbot, lambda: session.commit(Params(exposure=5.0)))
+    image, _histogram, _kind = settled(session, qtbot, lambda: session.set_clipping(False))
+    assert changes == [True, False]
+    assert np.array_equal(rgb(image), plain)
+    # Asked for as it already is: no change, nothing rendered
+    session.set_clipping(False)
+    assert changes == [True, False] and not session._busy

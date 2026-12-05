@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from lumina.core import colour_checker, dcp, lensdb, profile_fit, raw
-from lumina.core.edit import auto, colour_profile, pipeline
+from lumina.core.edit import auto, clipping, colour_profile, pipeline
 from lumina.core.edit import export as _export
 from lumina.core.edit import params as edit_params
 from lumina.core.edit.source import EditSource, fitted
@@ -213,8 +213,10 @@ def lens_profile(shot, name):
     return lensdb.match(shot, name=name)
 
 
-def render(path, params_json, kind=PROXY, screen_side=2560):
-    """The photo rendered with the edit, small (PROXY) or at `screen_side` (SCREEN)."""
+def render(path, params_json, kind=PROXY, screen_side=2560, warn=False):
+    """The photo rendered with the edit, small (PROXY) or at `screen_side` (SCREEN). With
+    `warn`, where it is clipped is painted over it (core/edit/clipping.py); the histogram
+    is of the photo as rendered, without the warning."""
     source = _source(path)
     edit = edit_params.from_json(params_json)
     if kind == PROXY:
@@ -222,24 +224,28 @@ def render(path, params_json, kind=PROXY, screen_side=2560):
     else:
         image = _screen_image(source, screen_side)
     pixels = pipeline.render(image, edit, full=source.size(), camera=source.camera)
+    counts = histogram(pixels)
+    if warn:
+        clipping.paint(pixels)
     return Rendered(
         pixels.shape[1],
         pixels.shape[0],
         pixels.tobytes(),
-        histogram(pixels),
+        counts,
         kind,
         full=pipeline.output_size(*source.size(), edit),
     )
 
 
-def render_region(path, params_json, zoom, centre, view):
+def render_region(path, params_json, zoom, centre, view, warn=False):
     """The part of the photo in a view: `view` (width, height) device pixels, at `zoom`
     (device pixels a pixel of the photo at full size; 1 is 100 %), with `centre` (fractions
     of the photo as the edit renders it) in the middle.
 
     Rendered from the full decode (REGION) at the zoom, or at 100 % and left to be
     scaled up when zoomed in past it, with the halo that the steps that look at
-    neighbours need. The part is a little larger than the view."""
+    neighbours need. The part is a little larger than the view. With `warn`, where it is
+    clipped is painted over it, as `render` does."""
     source = _source(path)
     edit = edit_params.from_json(params_json)
     scale = min(zoom, 1.0)
@@ -259,6 +265,8 @@ def render_region(path, params_json, zoom, centre, view):
         haze=_haze_of(source, params_json, edit),
         camera=source.camera,
     )
+    if warn:
+        clipping.paint(pixels)
     return Rendered(
         wide,
         high,

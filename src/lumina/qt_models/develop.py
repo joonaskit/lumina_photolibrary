@@ -87,6 +87,8 @@ class DevelopSession(QObject):
     region_loading_changed = Signal()
     # The original is being shown instead of the edit, or is not any more
     before_changed = Signal(bool)
+    # The clipping warning is painted over the photo, or is not any more
+    clipping_changed = Signal(bool)
     # The photo could not be opened or rendered: why
     failed = Signal(str)
     # Undo or redo became possible or not
@@ -134,6 +136,8 @@ class DevelopSession(QObject):
         self._crop_view = False
         # While true, the photo as it is, without the edit, is shown: to compare
         self._before = False
+        # While true, the renders have the clipping warning painted over them
+        self._clipping = False
         # The open photo's (width, height) as decoded, before any turning of the edit
         self.size = None
         # A control is moving: what is shown is the proxy, and a part is not wanted
@@ -280,6 +284,18 @@ class DevelopSession(QObject):
 
     def is_before(self):
         return self._before
+
+    def set_clipping(self, on):
+        """Paint where the photo is clipped over it (`on`): red where a colour is at its
+        top, blue where all three are at 0. Only what is shown, kept from photo to
+        photo; the histogram is always of the photo without it."""
+        if on != self._clipping:
+            self._clipping = on
+            self.clipping_changed.emit(on)
+            self.request(SCREEN)
+
+    def is_clipping(self):
+        return self._clipping
 
     def full_size(self):
         """The photo's (width, height) as the edit shows it at full size, or None before
@@ -660,7 +676,8 @@ class DevelopSession(QObject):
         return REGION in (self._running, self._waiting[1] if self._waiting else None)
 
     def _look(self):
-        return self._shown(self.params).to_json()
+        # What a render shows: the parameters, and whether the warning is over them
+        return (self._shown(self.params).to_json(), self._clipping)
 
     def _enqueue(self, job):
         before = self.region_loading()
@@ -672,13 +689,13 @@ class DevelopSession(QObject):
             self.region_loading_changed.emit()
 
     def _start(self, job):
-        params_json, kind, spec = job
+        (params_json, warn), kind, spec = job
         self._busy, self._running = True, kind
         token = self._token
         if kind == REGION:
-            call = (_session.render_region, self.path, params_json, *spec)
+            call = (_session.render_region, self.path, params_json, *spec, warn)
         else:
-            call = (_session.render, self.path, params_json, kind, self.screen_side)
+            call = (_session.render, self.path, params_json, kind, self.screen_side, warn)
         workers.submit(
             *call,
             on_done=lambda rendered: self._on_rendered(token, job, rendered),

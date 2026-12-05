@@ -23,85 +23,16 @@ from PySide6.QtWidgets import (
 from lumina.integration import style
 from lumina.qt_models import tether
 from lumina.ui.flow_layout import FlowLayout
+from lumina.ui.histogram import Histogram
 
 # The guides over the frame, by name and in words
 GUIDES = (("none", "No guide"), ("thirds", "Thirds"), ("grid", "Grid"), ("crop", "Preset's crop"))
 # The grid's lines across the frame's shorter side
 _GRID = 6
-# The share of pixels clipped before the histogram's corner lights up
-_CLIPPED = 0.002
 # How far an arrow key moves what is magnified, as a share of what is shown
 _STEP = 0.25
 # A press that moves less than this many pixels is a click, not a drag
 _CLICK = 4
-# The histogram's size, unscaled
-_HISTOGRAM = (200, 90)
-
-
-class Histogram(QWidget):
-    """A frame's histogram: red, green and blue, and a corner lit for each end that is
-    clipped."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.look = None
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        style.follow_density(
-            self, lambda: self.setFixedSize(style.px(_HISTOGRAM[0]), style.px(_HISTOGRAM[1]))
-        )
-
-    def set_look(self, look):
-        self.look = look
-        self.update()
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        area = QRectF(self.rect())
-        fill = QColor(style.color("background"))
-        fill.setAlphaF(0.75)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(fill)
-        painter.drawRoundedRect(area, style.radius("small"), style.radius("small"))
-        if self.look is None:
-            painter.end()
-            return
-        inner = area.adjusted(style.px(6), style.px(6), -style.px(6), -style.px(6))
-        channels = (
-            (self.look.red, style.palette_color("red")),
-            (self.look.green, style.palette_color("green")),
-            (self.look.blue, style.palette_color("blue")),
-        )
-        # One scale for all three: a square root keeps the shape visible beside a spike at
-        # black or white, which is left out of the scale
-        top = max(max(counts[1:-1]) for counts, _colour in channels) ** 0.5 or 1.0
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
-        for counts, colour in channels:
-            path = QPainterPath(QPointF(inner.left(), inner.bottom()))
-            for index, count in enumerate(counts):
-                height = min((count**0.5) / top, 1.0)
-                path.lineTo(
-                    inner.left() + index / 255 * inner.width(),
-                    inner.bottom() - height * inner.height(),
-                )
-            path.lineTo(inner.right(), inner.bottom())
-            path.closeSubpath()
-            colour = QColor(colour)
-            colour.setAlphaF(0.6)
-            painter.setBrush(colour)
-            painter.drawPath(path)
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-        size = style.px(8)
-        for clipped, x in (
-            (self.look.clipped_shadows, inner.left()),
-            (self.look.clipped_highlights, inner.right() - size),
-        ):
-            lit = clipped >= _CLIPPED
-            colour = QColor(style.color("textPrimary"))
-            colour.setAlphaF(1.0 if lit else 0.25)
-            painter.setBrush(colour)
-            painter.drawRect(QRectF(x, inner.top(), size, size))
-        painter.end()
 
 
 class LiveCanvas(QWidget):
