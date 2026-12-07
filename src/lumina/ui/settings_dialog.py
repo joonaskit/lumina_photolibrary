@@ -3,7 +3,8 @@ OK to press, only Close. What is chosen is kept in `ui/settings.py`."""
 
 import os
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from lumina import COPYRIGHT, DESCRIPTION, LICENCE, REPOSITORY, __version__
 from lumina.integration import appearance, style, theme
 from lumina.qt_models import develop
 from lumina.qt_models.backups import (
@@ -94,14 +96,18 @@ def backup_text(made):
 class SettingsDialog(QDialog):
     """`search` is the SearchService, `library` the LibraryService and `backups` the
     BackupService; without one there is no Search, Library or Backups section. `reports`
-    are the JobReports; without them there is no Desktop section."""
+    are the JobReports; without them there is no Desktop section. `about` is the
+    AboutService; without it the About page has no components and files."""
 
-    def __init__(self, search=None, library=None, parent=None, backups=None, reports=None):
+    def __init__(
+        self, search=None, library=None, parent=None, backups=None, reports=None, about=None
+    ):
         super().__init__(parent)
         self.search = search
         self.library = library
         self.backups = backups
         self.reports = reports
+        self.about = about
         # What the backup chosen holds, once read: (path, Contents or None)
         self._contents = None
         self._closed = False
@@ -309,6 +315,7 @@ class SettingsDialog(QDialog):
 
         if backups is not None:
             self._backups_page(page("Backups"))
+        self._about_page(page("About"))
 
         for made in pages:
             made.addStretch(1)
@@ -392,6 +399,98 @@ class SettingsDialog(QDialog):
 
     def _apply_look(self):
         appearance.apply(QApplication.instance(), settings.chosen_look(self._shell))
+
+    def _about_page(self, layout):
+        """What Lumina is, and what it runs on: for a bug report, Copy Details."""
+        top = QHBoxLayout()
+        style.follow_density(self, lambda: top.setSpacing(style.gap(12)))
+        icon = style.app_icon()
+        if not icon.isNull():
+            self.about_icon = QLabel()
+            side = style.px(64)
+            self.about_icon.setPixmap(icon.pixmap(side, side))
+            top.addWidget(self.about_icon, 0, Qt.AlignmentFlag.AlignTop)
+        names = QVBoxLayout()
+        title = QLabel("Lumina")
+        font = title.font()
+        font.setBold(True)
+        font.setPointSizeF(font.pointSizeF() * 1.4)
+        title.setFont(font)
+        self.about_version = QLabel(f"Version {__version__}")
+        names.addWidget(title)
+        names.addWidget(self.about_version)
+        names.addWidget(self._note(DESCRIPTION))
+        top.addLayout(names, 1)
+        layout.addLayout(top)
+        layout.addWidget(self._note(f"{LICENCE}  ·  {COPYRIGHT}"))
+
+        links = QHBoxLayout()
+        for text, url in (("Repository", REPOSITORY), ("Report an Issue", REPOSITORY + "/issues")):
+            button = QPushButton(text)
+            button.setToolTip(url)
+            button.clicked.connect(lambda _checked=False, url=url: self.open_link(url))
+            links.addWidget(button)
+        links.addStretch(1)
+        layout.addLayout(links)
+
+        # [(name, value)], as Copy Details gives them
+        self._details = [("Lumina", __version__)]
+        self.about_values = {}
+        if self.about is not None:
+            # One form, so the values of both sections line up
+            self._about_form = QFormLayout()
+            style.follow_density(self, lambda: self._about_form.setVerticalSpacing(style.gap(4)))
+            layout.addLayout(self._about_form)
+            self._fill_about([("Versions", "…")], [("Settings", settings.file_name())])
+            self.about.ready.connect(self._show_about)
+            self.about.request()
+        self.copy_details_button = QPushButton("Copy Details")
+        self.copy_details_button.clicked.connect(self.copy_details)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.copy_details_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+
+    def _fill_about(self, components, paths):
+        form = self._about_form
+        while form.rowCount():
+            form.removeRow(0)
+        self.about_values = {}
+        for heading, rows in (("Components", components), ("Files", paths)):
+            if heading != "Components":
+                space = QWidget()
+                style.follow_density(space, lambda space=space: space.setFixedHeight(style.gap(8)))
+                form.addRow(space)
+            form.addRow(self._heading(heading))
+            for name, value in rows:
+                shown = QLabel(value)
+                shown.setWordWrap(True)
+                shown.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                self.about_values[name] = shown
+                form.addRow(name, shown)
+
+    def _show_about(self, components, paths):
+        if self._closed:
+            return
+        paths = [*paths, ("Settings", settings.file_name())]
+        self._fill_about(components, paths)
+        lumina = [row for row in components if row[0] == "Lumina"]
+        self._details = [
+            *(lumina or [("Lumina", __version__)]),
+            *(row for row in components if row[0] != "Lumina"),
+            *paths,
+        ]
+
+    def details_text(self):
+        """What Copy Details puts on the clipboard: a line a detail."""
+        return "\n".join(f"{name}: {value}" for name, value in self._details) + "\n"
+
+    def copy_details(self):
+        QApplication.clipboard().setText(self.details_text())
+
+    def open_link(self, url):
+        """In the browser: the user's choice, not a call Lumina makes."""
+        QDesktopServices.openUrl(QUrl(url))
 
     def _backups_page(self, layout):
         layout.addWidget(self._heading("Backups"))
@@ -739,4 +838,6 @@ class SettingsDialog(QDialog):
             self.search.model_changed.disconnect(self._show_model)
         if self.backups is not None:
             self.backups.changed.disconnect(self._fill_backups)
+        if self.about is not None:
+            self.about.ready.disconnect(self._show_about)
         super().done(result)
