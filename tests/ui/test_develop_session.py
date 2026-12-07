@@ -284,3 +284,73 @@ def test_the_clipping_warning_is_painted_on_the_renders_and_not_in_the_histogram
     # Asked for as it already is: no change, nothing rendered
     session.set_clipping(False)
     assert changes == [True, False] and not session._busy
+
+
+# The history list and snapshots (#83)
+
+
+def test_going_back_in_the_history_list_is_that_many_undos(session, qtbot):
+    steps = [Params(exposure=0.5), Params(exposure=0.5, tint=4), Params(exposure=1.0, tint=4)]
+    for params in steps:
+        session.commit(params)
+    names, shown = session.history()
+    assert names == ["Opened", "Exposure +0.50", "Tint +4", "Exposure +1.00"]
+    assert shown == 3
+
+    session.go_to(1)
+
+    assert session.params == steps[0]
+    assert session.history() == (names, 1)
+    assert session.can_redo()
+    # Redo still brings back what came after, one at a time
+    session.redo()
+    assert session.params == steps[1]
+    session.go_to(3)
+    assert session.params == steps[2] and not session.can_redo()
+    session.go_to(0)
+    assert session.params == Params()
+    # A new change after going back drops what came after, as after an undo
+    session.commit(Params(temperature=7))
+    assert session.history() == (["Opened", "Temperature +7"], 1)
+
+
+def test_going_back_is_the_same_as_undoing(session):
+    for params in (Params(exposure=0.5), Params(tint=4), Params(exposure=1.0, tint=4)):
+        session.commit(params)
+    session.go_to(1)
+    by_list = (session.params, session.history(), session.can_redo())
+    session.go_to(3)
+
+    session.undo()
+    session.undo()
+
+    assert (session.params, session.history(), session.can_redo()) == by_list
+
+
+def test_a_snapshot_round_trips_through_the_library_and_a_restart(
+    session, library, photo, qtbot, tmp_path
+):
+    from lumina.core.db import Library
+
+    warm = Params(temperature=25, exposure=0.3)
+    session.commit(warm)
+    with qtbot.waitSignal(session.snapshots_changed, timeout=TIMEOUT):
+        session.save_snapshot("Warm")
+    session.commit(Params(exposure=-1.0))
+
+    (snapshot,) = session.snapshots()
+    assert snapshot.name == "Warm"
+    session.apply_snapshot(snapshot)
+    assert session.params == warm
+    # One step to undo
+    session.undo()
+    assert session.params == Params(exposure=-1.0)
+
+    library.settle()
+    with Library(tmp_path / "library.sqlite3") as reopened:
+        (kept,) = reopened.snapshots(photo[0])
+    assert kept.name == "Warm" and kept.params == warm.to_json()
+
+    with qtbot.waitSignal(session.snapshots_changed, timeout=TIMEOUT):
+        session.delete_snapshot(snapshot)
+    assert session.snapshots() == []

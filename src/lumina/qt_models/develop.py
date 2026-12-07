@@ -31,6 +31,7 @@ from lumina.core import db as dbm
 from lumina.core import dcp as _dcp
 from lumina.core import exporting
 from lumina.core.edit import curves as _curves
+from lumina.core.edit import history as _history
 from lumina.core.edit import hsl as _hsl
 from lumina.core.edit import params as _params
 from lumina.core.edit import pipeline as _pipeline
@@ -91,8 +92,11 @@ class DevelopSession(QObject):
     clipping_changed = Signal(bool)
     # The photo could not be opened or rendered: why
     failed = Signal(str)
-    # Undo or redo became possible or not
+    # The steps of the edit's history changed, or which of them is shown: undo, redo, a
+    # commit, a step chosen in the list (see `history`)
     history_changed = Signal()
+    # The open edit's snapshots changed (see `snapshots`)
+    snapshots_changed = Signal()
     # An export ended: the destination, and None or why it failed
     exported = Signal(str, object)
     # An export found its destination taken at the last moment: the destination
@@ -105,6 +109,7 @@ class DevelopSession(QObject):
         self.service = service
         self.exporter = exporter or ExportService(service, parent=self)
         self.exporter.ended.connect(self._on_export_ended)
+        service.snapshots_changed.connect(self._on_snapshots_changed)
         # Export jobs this session queued: job id -> the destination
         self._exports = {}
         self.photo_id = None
@@ -170,6 +175,7 @@ class DevelopSession(QObject):
             return
         self._undo, self._redo = [], []
         self.history_changed.emit()
+        self.snapshots_changed.emit()
         self.params_changed.emit(self.params)
         token = self._token
         workers.submit(
@@ -320,11 +326,14 @@ class DevelopSession(QObject):
             return
         params = params if params is not None else self.params
         before = self._committed()
-        if params != before:
+        changed = params != before
+        if changed:
             self._undo.append(before)
             self._redo.clear()
-            self.history_changed.emit()
         self._set(params)
+        # After the edit is set: the history names the step by what it now is
+        if changed:
+            self.history_changed.emit()
 
     def _committed(self):
         stored = self.service.edit_json(self.photo_id, self.copy)
@@ -372,6 +381,65 @@ class DevelopSession(QObject):
     def reset(self):
         """Back to where a new edit starts, as one step that can be undone."""
         self.commit(self._baseline)
+
+    # The history list (#83)
+
+    def history(self):
+        """The edit's steps since it was opened, oldest first, and which of them is shown:
+        ([name], index). The first is the edit as it was opened; those after the one shown
+        are what Redo brings back."""
+        states = [*self._undo, self.params, *reversed(self._redo)]
+        return _history.labels(states), len(self._undo)
+
+    def go_to(self, index):
+        """Show step `index` of `history`: as that many undos (or redos) would, so Redo
+        still brings back what came after it."""
+        if not self.is_open():
+            return
+        index = max(0, min(index, len(self._undo) + len(self._redo)))
+        current = self.params
+        if index == len(self._undo):
+            return
+        while index < len(self._undo):
+            self._redo.append(current)
+            current = self._undo.pop()
+        while index > len(self._undo):
+            self._undo.append(current)
+            current = self._redo.pop()
+        self._set(current)
+        self.history_changed.emit()
+
+    # Snapshots (#83): named states of the edit, kept in the library beside it
+
+    def snapshots(self):
+        """[Snapshot] of the open edit, oldest first."""
+        if not self.is_open():
+            return []
+        return self.service.snapshots(self.photo_id, self.copy)
+
+    def save_snapshot(self, name):
+        """Keep the edit as it is now as a snapshot called `name`."""
+        if self.is_open():
+            self.service.save_snapshot(self.photo_id, self.copy, name, self.params.to_json())
+
+    def apply_snapshot(self, snapshot):
+        """Put the edit back as the `snapshot` has it, as one step that can be undone."""
+        if not self.is_open():
+            return
+        try:
+            params = _params.from_json(snapshot.params)
+        except _params.NewerParams as error:
+            self.failed.emit(f"This snapshot was made by a newer Lumina ({error})")
+            return
+        self.commit(params)
+
+    def delete_snapshot(self, snapshot):
+        if self.is_open():
+            self.service.delete_snapshot(self.photo_id, self.copy, snapshot.id)
+
+    def _on_snapshots_changed(self, photo_id, copy):
+        if self.is_open() and (photo_id, copy) == (self.photo_id, self.copy):
+            self.snapshots_changed.emit()
 
     def baseline(self):
         """Where a new edit of the open photo starts, and a Reset goes back to."""

@@ -164,6 +164,8 @@ class LibraryService(QObject):
     # The drives connected changed
     mounts_changed = Signal()
     presets_changed = Signal()
+    # A photo's snapshots changed: its id and the copy's number
+    snapshots_changed = Signal(int, int)
     # A pass writing sidecars ended: a core.sidecars.Written
     sidecars_written = Signal(object)
     # The keywords (their names, or the photos' counts) changed
@@ -680,7 +682,7 @@ class LibraryService(QObject):
         """Remove virtual copy `copy`. The photo's own edit (0) can't be removed this way."""
         if copy <= 0:
             raise ValueError("The photo's own edit is not a virtual copy")
-        self._write(lambda db: db.delete_edit(photo_id, copy), lambda _: self._stacks_changed())
+        self._write(lambda db: db.delete_copy(photo_id, copy), lambda _: self._stacks_changed())
 
     def lens_shot(self, photo_id):
         """How the photo was taken, as the lens database wants it (lensdb.Shot), or None."""
@@ -860,6 +862,24 @@ class LibraryService(QObject):
                 on_done(result)
 
         self._write(work, then)
+
+    def snapshots(self, photo_id, copy=0):
+        """[Snapshot] of the photo's edit `copy`, oldest first."""
+        self.settle()
+        return self.db.snapshots(photo_id, copy)
+
+    def save_snapshot(self, photo_id, copy, name, params_json):
+        """Keep `params_json` as a snapshot of the edit; `snapshots_changed` follows."""
+        self._write(
+            lambda db: db.save_snapshot(photo_id, copy, name, params_json),
+            lambda _: self.snapshots_changed.emit(photo_id, copy),
+        )
+
+    def delete_snapshot(self, photo_id, copy, snapshot_id):
+        self._write(
+            lambda db: db.delete_snapshot(snapshot_id),
+            lambda _: self.snapshots_changed.emit(photo_id, copy),
+        )
 
     def presets(self):
         self.settle()

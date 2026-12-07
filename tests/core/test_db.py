@@ -714,3 +714,50 @@ def test_a_failed_outer_transaction_rolls_everything_back(library):
             raise ValueError
     assert library.db.execute("SELECT COUNT(*) FROM volumes").fetchone()[0] == 0
     assert not library.db.in_transaction
+
+
+# Snapshots (#83)
+
+
+def test_snapshots_are_kept_beside_the_edit_and_survive_a_restart(tmp_path):
+    path = tmp_path / "library.sqlite3"
+    with Library(path) as library:
+        volume = library.volume_id("uuid:A")
+        folder = library.add_folder("uuid:A", "p")
+        photo = add_photos(library, folder, volume, ["p/a.jpg"])["p/a.jpg"]
+        library.save_edit(photo, '{"exposure": 1}')
+        first = library.save_snapshot(photo, 0, "Before B&W", '{"exposure": 1}')
+        library.save_snapshot(photo, 0, "Warm", '{"temperature": 20}')
+        # Back to no edit at all: the snapshots stay
+        library.delete_edit(photo)
+
+    with Library(path) as library:
+        kept = library.snapshots(photo)
+        assert [(s.name, s.params) for s in kept] == [
+            ("Before B&W", '{"exposure": 1}'),
+            ("Warm", '{"temperature": 20}'),
+        ]
+        assert kept[0].id == first and kept[0].created > 0
+        assert library.snapshots(photo, 1) == []
+        library.delete_snapshot(first)
+        assert [s.name for s in library.snapshots(photo)] == ["Warm"]
+
+
+def test_a_virtual_copy_removed_takes_its_snapshots_and_no_other(library):
+    volume = library.volume_id("uuid:A")
+    folder = library.add_folder("uuid:A", "p")
+    photo = add_photos(library, folder, volume, ["p/a.jpg"])["p/a.jpg"]
+    copy = library.new_copy(photo, '{"exposure": -1}')
+    library.save_snapshot(photo, 0, "Own", "{}")
+    library.save_snapshot(photo, copy, "Copy's", "{}")
+
+    library.delete_copy(photo, copy)
+
+    assert library.copies(photo) == []
+    assert library.snapshots(photo, copy) == []
+    assert [s.name for s in library.snapshots(photo)] == ["Own"]
+    # A new copy given the same number starts with none
+    again = library.new_copy(photo, "{}")
+    assert again == copy and library.snapshots(photo, again) == []
+    with pytest.raises(ValueError):
+        library.delete_copy(photo, 0)

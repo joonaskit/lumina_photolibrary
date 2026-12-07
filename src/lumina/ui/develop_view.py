@@ -9,7 +9,15 @@ and edges; dragging inside it moves it.
 from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QKeySequence, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QKeySequence,
+    QPainter,
+    QPainterPath,
+    QPalette,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -20,6 +28,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -127,8 +137,12 @@ SECTIONS = (
     ("masks", "LOCAL ADJUSTMENTS"),
     ("lens", "LENS"),
     ("crop", "CROP & ROTATE"),
+    ("history", "HISTORY"),
+    ("snapshots", "SNAPSHOTS"),
     ("settings", "SETTINGS"),
 )
+# The history's and the snapshots' lists show this many rows before they scroll
+_LIST_ROWS = 8
 SECTION_NAMES = tuple(name for name, _title in SECTIONS)
 # The fields of the edit (`Params`) each section's controls set: what its Reset puts back
 # as a new edit starts, and what marks its heading when it differs from that. The
@@ -646,6 +660,8 @@ class DevelopView(QWidget):
         self._crop_before = (Crop(), 0.0)
 
         session.params_changed.connect(self._show_params)
+        session.history_changed.connect(self._show_history)
+        session.snapshots_changed.connect(self._show_snapshots)
         session.before_changed.connect(self.image.set_before)
         session.clipping_changed.connect(self._show_clipping)
         session.opened.connect(lambda *_size: self._sync_constraint())
@@ -670,6 +686,8 @@ class DevelopView(QWidget):
         session.service.presets_changed.connect(self._refresh_presets)
         self._refresh_presets()
         self._show_params(session.params)
+        self._show_history()
+        self._show_snapshots()
 
     # Building
 
@@ -1099,6 +1117,44 @@ class DevelopView(QWidget):
         row.addWidget(save)
         row.addWidget(self.delete_preset_button)
         layout.addLayout(row)
+        layout = self._begin(root, "history", "HISTORY")
+        # The newest step at the top; a click goes back (or forward) to it
+        self.history_list = QListWidget()
+        self.history_list.setToolTip("Click a step to go back to it; Redo brings back the rest")
+        self.history_list.itemClicked.connect(
+            lambda item: self.session.go_to(item.data(Qt.ItemDataRole.UserRole))
+        )
+        layout.addWidget(self.history_list)
+        layout = self._begin(root, "snapshots", "SNAPSHOTS")
+        self.snapshot_list = QListWidget()
+        self.snapshot_list.setToolTip("Double-click a snapshot to go back to it")
+        self.snapshot_list.itemActivated.connect(lambda _item: self.apply_snapshot())
+        self.snapshot_list.currentItemChanged.connect(lambda *_: self._enable_snapshots())
+        layout.addWidget(self.snapshot_list)
+        row = QHBoxLayout()
+        self.new_snapshot_button = QPushButton("New…")
+        self.new_snapshot_button.setToolTip("Keep the edit as it is now, by a name")
+        self.new_snapshot_button.clicked.connect(self.new_snapshot)
+        self.apply_snapshot_button = QPushButton("Apply")
+        self.apply_snapshot_button.setToolTip("Put the edit back as the snapshot has it")
+        self.apply_snapshot_button.clicked.connect(self.apply_snapshot)
+        self.delete_snapshot_button = QPushButton("Delete")
+        self.delete_snapshot_button.clicked.connect(self.delete_snapshot)
+        for button in (
+            self.new_snapshot_button,
+            self.apply_snapshot_button,
+            self.delete_snapshot_button,
+        ):
+            row.addWidget(button)
+        layout.addLayout(row)
+
+        def rows():
+            for widget in (self.history_list, self.snapshot_list):
+                widget.setFixedHeight(
+                    widget.fontMetrics().height() * _LIST_ROWS + style.gap(4) * _LIST_ROWS
+                )
+
+        style.follow_density(panel, rows)
         layout = self._begin(root, "settings", "SETTINGS")
         row = QHBoxLayout()
         self.copy_settings_button = QPushButton("Copy…")
@@ -1658,6 +1714,65 @@ class DevelopView(QWidget):
         if name:
             self.session.apply_preset(name)
         self.presets.setCurrentIndex(0)
+
+    # History and snapshots (#83)
+
+    def _show_history(self):
+        names, shown = self.session.history()
+        self.history_list.clear()
+        for index in reversed(range(len(names))):
+            item = QListWidgetItem(names[index])
+            item.setData(Qt.ItemDataRole.UserRole, index)
+            if index > shown:
+                # What Redo brings back: there, but not part of the edit now
+                font = item.font()
+                font.setItalic(True)
+                item.setFont(font)
+                item.setForeground(self.palette().color(QPalette.ColorRole.PlaceholderText))
+            self.history_list.addItem(item)
+            if index == shown:
+                self.history_list.setCurrentItem(item)
+
+    def _show_snapshots(self):
+        chosen = self._chosen_snapshot()
+        self.snapshot_list.clear()
+        for snapshot in self.session.snapshots():
+            item = QListWidgetItem(snapshot.name)
+            item.setData(Qt.ItemDataRole.UserRole, snapshot)
+            self.snapshot_list.addItem(item)
+            if chosen is not None and snapshot.id == chosen.id:
+                self.snapshot_list.setCurrentItem(item)
+        self._enable_snapshots()
+
+    def _chosen_snapshot(self):
+        item = self.snapshot_list.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+
+    def _enable_snapshots(self):
+        chosen = self._chosen_snapshot() is not None
+        self.apply_snapshot_button.setEnabled(chosen)
+        self.delete_snapshot_button.setEnabled(chosen)
+
+    def new_snapshot(self):
+        default = f"Snapshot {self.snapshot_list.count() + 1}"
+        name, ok = QInputDialog.getText(self, "New Snapshot", "Name:", text=default)
+        if ok and name.strip():
+            self.session.save_snapshot(name.strip())
+
+    def apply_snapshot(self):
+        chosen = self._chosen_snapshot()
+        if chosen is not None:
+            self.session.apply_snapshot(chosen)
+
+    def delete_snapshot(self):
+        chosen = self._chosen_snapshot()
+        if chosen is None:
+            return
+        answer = QMessageBox.question(
+            self, "Delete Snapshot", f"Delete the snapshot “{chosen.name}”?"
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.session.delete_snapshot(chosen)
 
     def save_preset(self):
         dialog = PresetDialog(self.session.presets(), self)
