@@ -2,8 +2,8 @@ import os
 
 import pytest
 from conftest import TIMEOUT
-from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent, QWheelEvent
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from lumina.core.edit.params import (
@@ -92,6 +92,155 @@ def test_a_double_click_resets(qtbot):
         qtbot.mouseDClick(slider.slider, Qt.MouseButton.LeftButton)
 
     assert done.args == [0.0] and slider.value() == 0.0
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [("1.5", 1.5), ("+0.70 EV", 0.7), ("-12", -12.0), (".5", 0.5), ("3,5", 3.5), ("x", None)],
+)
+def test_a_typed_value_is_read(text, value):
+    assert controls.parse_value(text) == value
+
+
+def typing(qtbot, slider, text):
+    qtbot.mouseClick(slider.value_label, Qt.MouseButton.LeftButton)
+    assert slider.editor.isVisible() and not slider.value_label.isVisible()
+    slider.editor.clear()
+    qtbot.keyClicks(slider.editor, text)
+
+
+def test_a_typed_value_commits_once(qtbot):
+    slider = ValueSlider("Exposure", -5, 5, unit=" EV")
+    qtbot.addWidget(slider)
+    slider.show()
+    moved, committed = [], []
+    slider.moved.connect(moved.append)
+    slider.committed.connect(committed.append)
+
+    typing(qtbot, slider, "1.234")
+    qtbot.keyClick(slider.editor, Qt.Key.Key_Return)
+
+    assert committed == [1.23] and moved == [1.23]
+    assert slider.value_label.isVisible() and not slider.editor.isVisible()
+    assert slider.value_label.text() == "+1.23 EV"
+
+
+def test_escape_leaves_the_value_and_a_value_out_of_range_is_clamped(qtbot):
+    slider = ValueSlider("Exposure", -5, 5)
+    qtbot.addWidget(slider)
+    slider.show()
+    committed = []
+    slider.committed.connect(committed.append)
+
+    typing(qtbot, slider, "2")
+    qtbot.keyClick(slider.editor, Qt.Key.Key_Escape)
+    assert committed == [] and slider.value() == 0.0 and not slider.editor.isVisible()
+
+    typing(qtbot, slider, "99")
+    qtbot.keyClick(slider.editor, Qt.Key.Key_Return)
+    assert committed == [5.0]
+
+    # The same value again, or nothing that reads as one, changes nothing
+    typing(qtbot, slider, "5")
+    qtbot.keyClick(slider.editor, Qt.Key.Key_Return)
+    typing(qtbot, slider, "abc")
+    qtbot.keyClick(slider.editor, Qt.Key.Key_Return)
+    assert committed == [5.0] and slider.value() == 5.0
+
+
+def test_clicking_away_sets_the_typed_value(qtbot):
+    slider = ValueSlider("Tint", -100, 100, step=1, decimals=0)
+    qtbot.addWidget(slider)
+    slider.show()
+    slider.activateWindow()
+    qtbot.waitUntil(slider.isActiveWindow)
+    committed = []
+    slider.committed.connect(committed.append)
+
+    typing(qtbot, slider, "-40")
+    slider.slider.setFocus()
+
+    assert committed == [-40.0] and not slider.editor.isVisible()
+
+
+def pointer_to(slider, x, shift):
+    point = QPointF(x, slider.slider.height() / 2)
+    modifiers = Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier
+    event = QMouseEvent(
+        QEvent.Type.MouseMove,
+        point,
+        slider.slider.mapToGlobal(point),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+        modifiers,
+    )
+    QApplication.sendEvent(slider.slider, event)
+
+
+def test_shift_drags_in_fine_steps(qtbot):
+    slider = ValueSlider("Exposure", -5, 5)
+    qtbot.addWidget(slider)
+    slider.resize(300, 60)
+    slider.show()
+    committed = []
+    slider.committed.connect(committed.append)
+    # The handle is in the middle, at 0
+    middle = slider.slider.rect().center()
+    qtbot.mousePress(slider.slider, Qt.MouseButton.LeftButton, pos=middle)
+    assert slider.slider.isSliderDown()
+    per_pixel = 1000 / slider.slider.width()
+
+    pointer_to(slider, middle.x() + 50, shift=True)
+    fine = slider.value()
+    assert fine == pytest.approx(50 * per_pixel / controls.FINE / 100, abs=0.011)
+    assert fine > 0
+    # Let go of Shift: on at the full pace from there, without a jump
+    pointer_to(slider, middle.x() + 60, shift=False)
+    assert slider.value() == pytest.approx(fine + 10 * per_pixel / 100, abs=0.011)
+    qtbot.mouseRelease(
+        slider.slider, Qt.MouseButton.LeftButton, pos=QPoint(middle.x() + 60, middle.y())
+    )
+
+    assert committed == [slider.value()]
+
+
+# Section resets and marks (#82)
+
+
+def test_a_section_is_marked_while_it_changes_the_photo_and_reset_is_one_step(qtbot, window):
+    open_editor(qtbot, window)
+    sections = window.develop._sections
+    assert not any(section.changed for section in sections.values())
+    assert not sections["light"].reset_button.isVisibleTo(sections["light"])
+
+    edited = Params(exposure=1.0, basic=Basic(contrast=20), temperature=10.0)
+    window.session.commit(edited)
+
+    changed = {name for name, section in sections.items() if section.changed}
+    assert changed == {"light", "white_balance"}
+    assert "•" in sections["light"].header.text()
+    assert sections["light"].reset_button.isVisibleTo(sections["light"])
+    # Folded, still marked
+    sections["light"].set_collapsed(True)
+    assert "•" in sections["light"].header.text()
+
+    sections["light"].reset_button.click()
+
+    assert window.session.params == Params(temperature=10.0)
+    assert not sections["light"].changed and sections["white_balance"].changed
+    assert not sections["light"].reset_button.isVisibleTo(sections["light"])
+    window.session.undo()
+    assert window.session.params == edited
+    assert sections["light"].changed
+
+
+def test_the_masks_are_marked_but_not_reset_from_their_heading(qtbot, window):
+    from lumina.core.edit.params import Mask
+
+    open_editor(qtbot, window)
+    window.session.commit(Params(masks=(Mask(kind="radial"),)))
+    section = window.develop._sections["masks"]
+    assert section.changed and not section.reset_button.isVisibleTo(section)
 
 
 # The curve

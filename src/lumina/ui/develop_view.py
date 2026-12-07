@@ -130,6 +130,34 @@ SECTIONS = (
     ("settings", "SETTINGS"),
 )
 SECTION_NAMES = tuple(name for name, _title in SECTIONS)
+# The fields of the edit (`Params`) each section's controls set: what its Reset puts back
+# as a new edit starts, and what marks its heading when it differs from that. The
+# masks are marked but have no Reset (each has its own delete; Reset leaves them alone)
+SECTION_FIELDS = {
+    "profile": ("profile",),
+    "light": ("exposure", "basic"),
+    "curve": ("curves",),
+    "presence": ("presence",),
+    "sharpening": ("sharpening",),
+    "noise": ("noise",),
+    "white_balance": ("temperature", "tint"),
+    "colour": ("colour",),
+    "hsl": ("hsl",),
+    "grading": ("grading",),
+    "matte": ("matte",),
+    "effects": ("vignette", "grain"),
+    "masks": ("masks",),
+    "lens": ("lens",),
+    "crop": (
+        "rotate",
+        "flip_horizontal",
+        "flip_vertical",
+        "perspective",
+        "straighten",
+        "crop",
+    ),
+}
+_NOT_RESET = frozenset({"masks"})
 # What to click next while making a profile from a colour target
 _CHECKER_HELP = (
     "Click the middle of the dark skin patch (top left, the target read as printed).",
@@ -144,13 +172,17 @@ _GRID = 8
 
 class _Section(QWidget):
     """A heading that folds its controls away when clicked, and the controls under it
-    (`body`, a layout). Hidden or folded, the controls keep their values."""
+    (`body`, a layout). Hidden or folded, the controls keep their values. While they
+    change the photo the heading is marked, and a Reset beside it (if `resettable`)
+    puts them back."""
 
     toggled = Signal(bool)
+    reset_requested = Signal()
 
-    def __init__(self, title, parent=None):
+    def __init__(self, title, resettable=False, parent=None):
         super().__init__(parent)
         self.title = title
+        self.changed = False
         self.header = QToolButton()
         self.header.setObjectName("sectionHeader")
         self.header.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
@@ -160,6 +192,18 @@ class _Section(QWidget):
         self.body = QVBoxLayout(self.content)
         self.body.setContentsMargins(0, 0, 0, 0)
         self.collapsed = False
+        self.reset_button = QPushButton("Reset")
+        self.reset_button.setObjectName("link")
+        self.reset_button.setToolTip(f"Put {title.lower()} back as a new edit starts")
+        self.reset_button.clicked.connect(self.reset_requested)
+        self.reset_button.hide()
+        self.resettable = resettable
+        # Inside the heading, at its right end, so the heading's text stays where it is
+        # whether Reset shows or not
+        inside = QHBoxLayout(self.header)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.addStretch(1)
+        inside.addWidget(self.reset_button)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(self.header)
@@ -172,7 +216,16 @@ class _Section(QWidget):
         self.body.setSpacing(style.gap(10))
 
     def _show_header(self):
-        self.header.setText(f"{'▸' if self.collapsed else '▾'}  {self.title}")
+        mark = "  •" if self.changed else ""
+        self.header.setText(f"{'▸' if self.collapsed else '▾'}  {self.title}{mark}")
+        self.header.setToolTip("Changed from where a new edit starts" if self.changed else "")
+
+    def set_changed(self, changed):
+        """Mark the heading (and offer Reset) while the section changes the photo."""
+        if changed != self.changed:
+            self.changed = changed
+            self._show_header()
+        self.reset_button.setVisible(changed and self.resettable)
 
     def set_collapsed(self, collapsed):
         changed = collapsed != self.collapsed
@@ -596,6 +649,8 @@ class DevelopView(QWidget):
         session.before_changed.connect(self.image.set_before)
         session.clipping_changed.connect(self._show_clipping)
         session.opened.connect(lambda *_size: self._sync_constraint())
+        # A RAW file's baseline is known once it is decoded: the marks follow it
+        session.opened.connect(lambda *_size: self._show_changed(session.params))
         session.lens_changed.connect(self._show_lens)
         session.opened.connect(lambda *_size: session.request_profiles())
         session.profiles_ready.connect(self._fill_profiles)
@@ -1073,8 +1128,11 @@ class DevelopView(QWidget):
 
     def _begin(self, root, name, title):
         """A section of the panel, added to `root`; returns the layout for its controls."""
-        section = _Section(title)
+        fields = SECTION_FIELDS.get(name)
+        section = _Section(title, resettable=bool(fields) and name not in _NOT_RESET)
         section.toggled.connect(self._save_collapsed)
+        if fields:
+            section.reset_requested.connect(lambda: self.session.reset_fields(fields))
         self._sections[name] = section
         root.addWidget(section)
         return section.body
@@ -1214,6 +1272,7 @@ class DevelopView(QWidget):
         self.masks_panel.show_params(params)
         self._show_mask()
         self.image.set_crop(params.crop)
+        self._show_changed(params)
         self._sync_constraint()
 
     def _show_mask(self):
@@ -1376,6 +1435,13 @@ class DevelopView(QWidget):
             slider.set_value(getattr(wheel, name))
         self.blending.set_value(params.grading.blending)
         self.balance.set_value(params.grading.balance)
+
+    def _show_changed(self, params):
+        # Each section's heading marked while it differs from where a new edit starts
+        baseline = self.session.baseline()
+        for name, fields in SECTION_FIELDS.items():
+            changed = any(getattr(params, f) != getattr(baseline, f) for f in fields)
+            self._sections[name].set_changed(changed)
 
     def _channel(self):
         checked = self.channel_group.checkedButton()

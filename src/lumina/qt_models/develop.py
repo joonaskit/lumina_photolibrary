@@ -373,6 +373,17 @@ class DevelopSession(QObject):
         """Back to where a new edit starts, as one step that can be undone."""
         self.commit(self._baseline)
 
+    def baseline(self):
+        """Where a new edit of the open photo starts, and a Reset goes back to."""
+        return self._baseline
+
+    def reset_fields(self, names):
+        """Put the fields `names` of the edit back as a new edit starts, as one step that
+        can be undone: a section's Reset."""
+        self.commit(
+            self.params.with_changes(**{name: getattr(self._baseline, name) for name in names})
+        )
+
     # The camera profile
 
     def is_raw(self):
