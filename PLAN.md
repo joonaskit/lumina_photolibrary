@@ -30,7 +30,7 @@ This is the source of truth for design, current decisions and what comes next. U
 
 - **Platforms.** Linux first (Fedora/KDE). On Arch and CachyOS a pacman package (`packaging/PKGBUILD`) runs on the distribution's Python, Qt (`pyside6`) and libraries instead of a venv from PyPI, with `python-rawpy` and `python-tokenizers` from the AUR. Windows and macOS only if the app is distributed, which also brings signing and installers (#37, #38).
 - **Sidecar conflicts.** When both the library and a sidecar changed since they last agreed, the newer whole state wins, compared by wall clock, so a machine whose clock is ahead wins (#103). The edits it replaces are kept as virtual copies, and a sidecar with a damaged or newer edit is refused, named. A per-group time, or a change counter with a machine id, would merge instead of replacing.
-- **Deleting rejected photos.** Allowed or not, given that originals are read-only (#88).
+- **Deleting rejected photos: not for now (#88, closed).** Rejects are only filtered out; Lumina does not delete, move or trash them, so rule 1 stays without exceptions. If it is taken up again, the shape considered was an explicit "Move Rejected to Trash…": the desktop's trash only, never unlinking, confirmed with the count and size, the records kept and marked rather than deleted, Lumina's own sidecar going with the photo; open were RAW+JPEG pairs, virtual copies and photos on a drive that is not connected.
 
 ## Architecture
 
