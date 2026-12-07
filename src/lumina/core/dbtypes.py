@@ -156,6 +156,18 @@ class Preset:
     params: str
 
 
+@dataclass(frozen=True)
+class Snapshot:
+    """A named state of an edit to go back to (#83)."""
+
+    id: int
+    name: str
+    # Edit parameters as JSON
+    params: str
+    # When it was made (time.time())
+    created: float
+
+
 class Choices(NamedTuple):
     """What the grid can be filtered by: the years, cameras and lenses there are."""
 

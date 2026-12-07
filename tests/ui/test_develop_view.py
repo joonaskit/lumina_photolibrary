@@ -1304,3 +1304,57 @@ def test_the_develop_histogram_shows_the_render_and_j_shows_the_clipping(qtbot, 
         qtbot.mouseClick(histogram, Qt.MouseButton.LeftButton, pos=spot)
     assert not window.session.is_clipping() and not histogram.warning
     assert not view.clipping_action.isChecked()
+
+
+# History and snapshots (#83)
+
+
+def test_the_history_lists_the_steps_newest_first_and_a_click_goes_back(qtbot, window):
+    open_editor(qtbot, window)
+    view = window.develop
+    window.session.commit(Params(exposure=0.5))
+    window.session.commit(Params(exposure=0.5, tint=4))
+
+    texts = [view.history_list.item(i).text() for i in range(view.history_list.count())]
+    assert texts == ["Tint +4", "Exposure +0.50", "Opened"]
+    assert view.history_list.currentRow() == 0
+
+    item = view.history_list.item(1)
+    rect = view.history_list.visualItemRect(item)
+    qtbot.mouseClick(view.history_list.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+
+    assert window.session.params == Params(exposure=0.5)
+    assert view.history_list.currentRow() == 1
+    # What Redo brings back stays in the list, set apart
+    assert view.history_list.item(0).text() == "Tint +4"
+    assert view.history_list.item(0).font().italic()
+    assert window.undo_action.isEnabled() and window.redo_action.isEnabled()
+
+
+def test_a_snapshot_is_made_applied_and_deleted_from_the_panel(qtbot, window, monkeypatch):
+    open_editor(qtbot, window)
+    view = window.develop
+    assert not view.apply_snapshot_button.isEnabled()
+    window.session.commit(Params(exposure=0.8))
+    monkeypatch.setattr(develop_view.QInputDialog, "getText", lambda *a, **k: ("  Bright  ", True))
+    with qtbot.waitSignal(window.session.snapshots_changed, timeout=TIMEOUT):
+        view.new_snapshot_button.click()
+    assert view.snapshot_list.count() == 1
+    assert view.snapshot_list.item(0).text() == "Bright"
+    window.session.commit(Params(exposure=-0.4))
+
+    view.snapshot_list.setCurrentRow(0)
+    assert view.apply_snapshot_button.isEnabled()
+    view.apply_snapshot_button.click()
+    assert window.session.params == Params(exposure=0.8)
+    assert view.history_list.item(0).text() == "Exposure +0.80"
+
+    monkeypatch.setattr(
+        develop_view.QMessageBox,
+        "question",
+        lambda *a, **k: develop_view.QMessageBox.StandardButton.Yes,
+    )
+    with qtbot.waitSignal(window.session.snapshots_changed, timeout=TIMEOUT):
+        view.delete_snapshot_button.click()
+    assert view.snapshot_list.count() == 0
+    assert not view.delete_snapshot_button.isEnabled()

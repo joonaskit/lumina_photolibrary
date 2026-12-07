@@ -2,7 +2,7 @@
 
 import time
 
-from lumina.core.dbtypes import Preset
+from lumina.core.dbtypes import Preset, Snapshot
 
 
 class EditsStore:
@@ -82,6 +82,45 @@ class EditsStore:
         """{copy: when its edit was last saved} of the photo's edits (its own is 0)."""
         rows = self.db.execute("SELECT copy, updated_at FROM edits WHERE photo_id = ?", (photo_id,))
         return {row[0]: row[1] for row in rows}
+
+    # Snapshots: named states of an edit, beside it
+
+    def snapshots(self, photo_id, copy=0):
+        """[Snapshot] of the photo's edit (or its virtual copy `copy`), oldest first."""
+        rows = self.db.execute(
+            "SELECT id, name, params, created_at FROM snapshots "
+            "WHERE photo_id = ? AND copy = ? ORDER BY created_at, id",
+            (photo_id, copy),
+        )
+        return [Snapshot(*row) for row in rows]
+
+    def save_snapshot(self, photo_id, copy, name, params_json):
+        """Keep `params_json` as a snapshot called `name` of the photo's edit `copy`.
+        Returns its id."""
+        with self.transaction():
+            cursor = self.db.execute(
+                "INSERT INTO snapshots (photo_id, copy, name, params, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (photo_id, copy, name, params_json, time.time()),
+            )
+        return cursor.lastrowid
+
+    def delete_snapshot(self, snapshot_id):
+        with self.transaction():
+            self.db.execute("DELETE FROM snapshots WHERE id = ?", (snapshot_id,))
+
+    def delete_copy(self, photo_id, copy):
+        """Remove virtual copy `copy` and its snapshots, which a new copy given the same
+        number must not find."""
+        if copy <= 0:
+            raise ValueError("The photo's own edit is not a virtual copy")
+        with self.transaction():
+            self.db.execute(
+                "DELETE FROM snapshots WHERE photo_id = ? AND copy = ?", (photo_id, copy)
+            )
+            self.delete_edit(photo_id, copy)
+
+    # Presets
 
     def presets(self):
         """[Preset] by name."""

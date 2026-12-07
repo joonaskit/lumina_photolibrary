@@ -477,6 +477,26 @@ def _migrate_15(db):
     )
 
 
+def _migrate_16(db):
+    _script(
+        db,
+        """
+        -- Named states of an edit (#83) to go back to: its parameters as JSON (read as an
+        -- edit is, with its version's migrations), by photo and copy as the edits are.
+        -- Not part of the edit itself: a Reset, undo or a paste leaves them as they are
+        CREATE TABLE snapshots (
+            id INTEGER PRIMARY KEY,
+            photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+            copy INTEGER NOT NULL DEFAULT 0,
+            name TEXT NOT NULL,
+            params TEXT NOT NULL,
+            created_at REAL NOT NULL
+        );
+        CREATE INDEX snapshots_edit ON snapshots (photo_id, copy);
+        """,
+    )
+
+
 # Index i is the migration to version i + 1. Append only: never change one released
 _MIGRATIONS = [
     _migrate_1,
@@ -494,6 +514,7 @@ _MIGRATIONS = [
     _migrate_13,
     _migrate_14,
     _migrate_15,
+    _migrate_16,
 ]
 SCHEMA_VERSION = len(_MIGRATIONS)
 
