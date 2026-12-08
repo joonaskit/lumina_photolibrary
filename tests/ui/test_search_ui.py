@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication
 
 from lumina.qt_models.search import SearchService
+from lumina.ui import search as search_ui
 from lumina.ui.main_window import MainWindow
 
 
@@ -181,11 +182,28 @@ def test_without_the_model_searching_offers_it_and_not_now_fetches_nothing(qtbot
     assert not window.search.is_downloading() and window.search.download_future is None
 
 
-def test_indexing_shows_in_the_status_bar(qtbot, open_window):
+def test_indexing_shows_in_the_status_bar(qtbot, open_window, monkeypatch):
+    # Shown for a while after indexing ends: longer than the window takes to open on a
+    # busy machine (#152), so the test does not hang on its speed
+    monkeypatch.setattr(search_ui, "_KEEP_MS", 10 * TIMEOUT)
     window = open_window()
 
     assert window.search_status.isVisible()
     assert window.search_status.label.text() == "3 photos indexed for search"
+
+
+def test_the_indexing_status_goes_away_once_it_has_been_read(qtbot, open_window, monkeypatch):
+    monkeypatch.setattr(search_ui, "_KEEP_MS", 10 * TIMEOUT)
+    window = open_window()
+    status = window.search_status
+    # Indexing ended: the status hides itself when its time is up, not before
+    assert status._hide.isActive()
+    status._hide.stop()
+    assert status.isVisible()
+
+    status._hide.timeout.emit()
+
+    assert not status.isVisible()
 
 
 def test_flags_narrow_a_search_and_keep_its_order(qtbot, open_window):
