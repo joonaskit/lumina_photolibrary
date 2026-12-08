@@ -245,3 +245,35 @@ def test_indexing_that_has_not_counted_yet_is_told_without_a_count():
     status = JobStatus("", RUNNING, None, 0, None, None, (), 0)
 
     assert describe_indexing(status) == "Indexing for search"
+
+
+def test_a_search_offers_its_own_order_and_gives_the_remembered_one_back(qtbot, open_window):
+    from lumina.core.dbtypes import BY_NAME, RELEVANCE
+    from lumina.ui import settings
+
+    window = open_window()
+    filters = window.filters
+    filters.sort.setCurrentIndex(filters.sort.findData(BY_NAME))
+    qtbot.waitUntil(lambda: names(window) == sorted(names(window)), timeout=TIMEOUT)
+
+    type_search(qtbot, window, "green")
+    ranked = names(window)
+    assert ranked[0] == "b.jpg" and ranked != sorted(ranked)
+    assert filters.sort_value() == (RELEVANCE, False)
+    assert not filters.direction.isEnabled()
+
+    # Another order for the matches, not remembered
+    filters.sort.setCurrentIndex(filters.sort.findData(BY_NAME))
+    filters.direction.click()
+    qtbot.waitUntil(lambda: names(window) == sorted(ranked, reverse=True), timeout=TIMEOUT)
+    assert settings.sort() == (BY_NAME, False)
+    # And the best first again
+    filters.sort.setCurrentIndex(filters.sort.findData(RELEVANCE))
+    assert names(window) == ranked
+
+    window.searching.end_search()
+    qtbot.waitUntil(lambda: window.model.search is None, timeout=TIMEOUT)
+
+    assert filters.sort.findData(RELEVANCE) < 0
+    assert filters.sort_value() == (BY_NAME, False)
+    qtbot.waitUntil(lambda: names(window) == sorted(ranked), timeout=TIMEOUT)

@@ -76,3 +76,19 @@ def test_taking_in_the_rows_costs_the_window_little_and_an_edit_nothing_much(big
     service.flush()
     assert json.loads(model.edit(model.row_of(photo)))["exposure"] == 1.0
     assert took < 0.25, f"an edit saved took {took:.2f} s on the window's thread"
+
+
+def test_a_new_order_of_a_big_library_is_sorted_off_the_window_thread(big, qtbot):
+    from lumina.core.dbtypes import BY_NAME
+
+    service, _ids = big
+    model = LibraryModel(service)
+    model._loaded(model._generation, service.db.photos(), True)
+    first = model.name(0)
+
+    took, _ = timed(lambda: model.set_sort(BY_NAME, True))
+
+    assert took < 0.05, f"asking for an order took {took:.2f} s on the window's thread"
+    assert model.name(0) == first
+    qtbot.waitUntil(lambda: model.name(0) == f"{ROWS - 1:07}.jpg", timeout=10_000)
+    assert model.rowCount() == ROWS

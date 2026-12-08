@@ -22,6 +22,13 @@ PICKED, UNFLAGGED, REJECTED = 1, 0, -1
 FLAGS = (PICKED, UNFLAGGED, REJECTED)
 # A photo's `rating`: 0 for none, or 1 to 5 stars
 RATINGS = (0, 1, 2, 3, 4, 5)
+# The grid's orders (#79): by when the photo was taken, its file's name, its stars, when
+# it came into the library, when its edit was saved and its file's size. RELEVANCE is a
+# search's own order, best match first
+BY_TIME, BY_NAME, BY_RATING = "time", "name", "rating"
+BY_IMPORTED, BY_EDITED, BY_SIZE = "imported", "edited", "size"
+SORT_KEYS = (BY_TIME, BY_NAME, BY_RATING, BY_IMPORTED, BY_EDITED, BY_SIZE)
+RELEVANCE = "relevance"
 
 
 @dataclass(frozen=True)
@@ -92,6 +99,9 @@ class PhotoRow:
     sharpness: float | None = None
     # The kind of merge (HDR or PANORAMA) that made the photo, or None for any other
     derived: str | None = None
+    # When the photo came into the library (`photos.added_at`), and its file's size
+    added: float = 0.0
+    size: int = 0
 
 
 @dataclass(frozen=True)

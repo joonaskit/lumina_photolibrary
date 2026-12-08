@@ -3,6 +3,7 @@
 from PySide6.QtCore import QSettings
 
 from lumina import APP_ID
+from lumina.core.dbtypes import BY_TIME, SORT_KEYS
 from lumina.integration import appearance
 
 
@@ -87,6 +88,22 @@ def grid_size():
 
 def set_grid_size(name):
     _settings().setValue("library/grid_size", name)
+
+
+def sort():
+    """The grid's order: (a key of SORT_KEYS, whether it is reversed); oldest first
+    when none was chosen or what was stored is not a key."""
+    store = _settings()
+    key = store.value("grid/sort")
+    if key not in SORT_KEYS:
+        return BY_TIME, False
+    return key, store.value("grid/sort_descending") in (True, "true")
+
+
+def set_sort(key, descending):
+    store = _settings()
+    store.setValue("grid/sort", key)
+    store.setValue("grid/sort_descending", bool(descending))
 
 
 def rejected_photos():

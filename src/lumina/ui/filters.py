@@ -1,12 +1,25 @@
 """Year, camera, lens, flag, rating, edit state, merge, sharpness and keyword, above the
-grid: what is shown, and nothing else. Clear at the right end shows everything again. The
-row wraps when the window is narrow."""
+grid: what is shown; then the order it is shown in. Clear at the right end shows
+everything again, in the same order. The row wraps when the window is narrow."""
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QFrame, QPushButton, QSizePolicy, QWidget
 
 from lumina.core import keywords as keywordm
-from lumina.core.dbtypes import HDR, PANORAMA, PICKED, REJECTED, UNFLAGGED
+from lumina.core.dbtypes import (
+    BY_EDITED,
+    BY_IMPORTED,
+    BY_NAME,
+    BY_RATING,
+    BY_SIZE,
+    BY_TIME,
+    HDR,
+    PANORAMA,
+    PICKED,
+    REJECTED,
+    RELEVANCE,
+    UNFLAGGED,
+)
 from lumina.integration import style
 from lumina.qt_models.library_model import (
     BLURRY,
@@ -49,6 +62,27 @@ MERGE_CHOICES = (
     ("Not merges", NOT_MERGED),
 )
 
+SORT_CHOICES = (
+    ("By capture time", BY_TIME),
+    ("By file name", BY_NAME),
+    ("By rating", BY_RATING),
+    ("By date imported", BY_IMPORTED),
+    ("By last edited", BY_EDITED),
+    ("By file size", BY_SIZE),
+)
+RELEVANCE_CHOICE = ("By relevance", RELEVANCE)
+
+# Each order's words (ascending, descending), and the way it goes when chosen: the one
+# most often wanted
+SORT_WAYS = {
+    BY_TIME: ("Oldest first", "Newest first", False),
+    BY_NAME: ("A to Z", "Z to A", False),
+    BY_RATING: ("Fewest stars first", "Most stars first", True),
+    BY_IMPORTED: ("Imported earliest first", "Imported latest first", True),
+    BY_EDITED: ("Edited earliest first", "Edited latest first", True),
+    BY_SIZE: ("Smallest first", "Largest first", True),
+}
+
 # Blurry is measured against the best photo of the photo's stack, so only stacks have any
 SHARPNESS_CHOICES = (
     ("Sharp and blurry", None),
@@ -73,6 +107,8 @@ class FilterBar(QWidget):
     keyword_changed = Signal(object)
     # Save the filters as a smart collection
     save_requested = Signal()
+    # The order chosen: a key of SORT_KEYS or RELEVANCE, and whether it is reversed
+    sort_changed = Signal(str, bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -107,6 +143,26 @@ class FilterBar(QWidget):
             combo.currentIndexChanged.connect(self._update_clear)
         for combo in (self.year, self.camera, self.lens):
             combo.currentIndexChanged.connect(self._update_clear)
+        # What is shown, then its order
+        divider = QFrame()
+        divider.setObjectName("divider")
+        divider.setFixedWidth(1)
+        layout.add_separator(divider)
+        self.sort = QComboBox()
+        self.sort.setObjectName("row")
+        self.sort.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.sort.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.sort.setToolTip("The order of the photos")
+        for text, key in SORT_CHOICES:
+            self.sort.addItem(text, key)
+        self.sort.currentIndexChanged.connect(self._sort_chosen)
+        layout.addWidget(self.sort)
+        self.direction = QPushButton()
+        self.direction.setObjectName("row")
+        self.direction.clicked.connect(self._flip)
+        layout.addWidget(self.direction)
+        self._descending = False
+        self._show_direction()
         self.clear_button = QPushButton("Clear")
         # Rounded for its height in the row, not a dialog's button's
         self.clear_button.setObjectName("row")
@@ -127,8 +183,9 @@ class FilterBar(QWidget):
     def _fit(self, layout):
         layout.setContentsMargins(0, 0, 0, style.gap(8))
         layout.setSpacing(style.gap(8))
-        for widget in (*self._combos(), self.clear_button, self.save_button):
+        for widget in (*self._combos(), self.sort, self.clear_button, self.save_button):
             widget.setFixedHeight(style.row_height())
+        self.direction.setFixedSize(style.row_height(), style.row_height())
 
     def _combos(self):
         return (self.year, self.camera, self.lens, *self._done_combos())
@@ -169,6 +226,55 @@ class FilterBar(QWidget):
         }
         for combo in changed:
             signals[combo].emit(None)
+
+    # The order
+
+    def sort_value(self):
+        """(key, descending): a key of SORT_KEYS or RELEVANCE, and whether reversed."""
+        return self.sort.currentData(), self._descending
+
+    def set_sort(self, key, descending):
+        """Show the order `key` (of SORT_KEYS), reversed when `descending`; no signal."""
+        self.sort.blockSignals(True)
+        self.sort.setCurrentIndex(max(self.sort.findData(key), 0))
+        self.sort.blockSignals(False)
+        self._descending = bool(descending)
+        self._show_direction()
+
+    def show_relevance(self, on):
+        """While searching, the search's own order is offered, and chosen; no signal."""
+        index = self.sort.findData(RELEVANCE)
+        self.sort.blockSignals(True)
+        if on and index < 0:
+            self.sort.insertItem(0, *RELEVANCE_CHOICE)
+            self.sort.setCurrentIndex(0)
+        elif not on and index >= 0:
+            self.sort.removeItem(index)
+        self.sort.blockSignals(False)
+        self._show_direction()
+
+    def _sort_chosen(self, _index):
+        key = self.sort.currentData()
+        self._descending = SORT_WAYS[key][2] if key in SORT_WAYS else False
+        self._show_direction()
+        self.sort_changed.emit(key, self._descending)
+
+    def _flip(self):
+        key = self.sort.currentData()
+        if key not in SORT_WAYS:
+            return
+        self._descending = not self._descending
+        self._show_direction()
+        self.sort_changed.emit(key, self._descending)
+
+    def _show_direction(self):
+        ways = SORT_WAYS.get(self.sort.currentData())
+        # A search's own order goes one way: best first
+        self.direction.setEnabled(ways is not None)
+        self.direction.setText("↓" if self._descending else "↑")
+        self.direction.setToolTip(
+            ways[self._descending] if ways is not None else "Best match first"
+        )
 
     def _fixed_combo(self, choices, changed):
         combo = QComboBox()
