@@ -36,6 +36,7 @@ from lumina.core.edit import hsl as _hsl
 from lumina.core.edit import params as _params
 from lumina.core.edit import pipeline as _pipeline
 from lumina.core.edit import session as _session
+from lumina.core.edit import styles as _styles
 from lumina.qt_models import workers
 from lumina.qt_models.exporting import ExportService
 
@@ -714,6 +715,18 @@ class DevelopSession(QObject):
             self.commit(_params.apply_preset(self.params, json.loads(document)))
         except (ValueError, _params.NewerParams) as error:
             self.failed.emit(f"Preset “{name}” can't be used: {error}")
+
+    @staticmethod
+    def styles():
+        """The built-in styles, as (name, description) in the order they are shown."""
+        return [(style.name, style.description) for style in _styles.STYLES]
+
+    def apply_style(self, name):
+        """Put the built-in style `name` over the edit's look, as one change."""
+        style = _styles.style(name)
+        if style is None or not self.is_open():
+            return
+        self.commit(_params.apply_preset(self.params, style.document()))
 
     def settings_document(self, sections):
         """The `sections` of the edit as it is now, to put over other photos."""

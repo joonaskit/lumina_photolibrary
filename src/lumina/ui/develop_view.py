@@ -1749,20 +1749,38 @@ class DevelopView(QWidget):
     # Presets
 
     def _refresh_presets(self):
+        """The combo: the built-in styles under a heading, then the user's presets under
+        theirs. An item's data is (kind, name), kind "style" or "preset"."""
         names = self.session.presets()
-        self.presets.blockSignals(True)
-        self.presets.clear()
-        self.presets.addItem("Apply a preset…" if names else "No presets yet", None)
+        combo = self.presets
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("Apply a style or preset…", None)
+        self._heading("Styles")
+        for name, description in self.session.styles():
+            combo.addItem(f"  {name}", ("style", name))
+            combo.setItemData(combo.count() - 1, description, Qt.ItemDataRole.ToolTipRole)
+        self._heading("Your presets" if names else "Your presets: none yet")
         for name in names:
-            self.presets.addItem(name, name)
-        self.presets.setCurrentIndex(0)
-        self.presets.blockSignals(False)
+            combo.addItem(f"  {name}", ("preset", name))
+        combo.setCurrentIndex(0)
+        combo.blockSignals(False)
         self.delete_preset_button.setEnabled(bool(names))
 
+    def _heading(self, text):
+        """A heading in the presets' combo: shown, not chosen."""
+        self.presets.addItem(text, None)
+        item = self.presets.model().item(self.presets.count() - 1)
+        item.setEnabled(False)
+
     def _on_preset_chosen(self, index):
-        name = self.presets.itemData(index)
-        if name:
-            self.session.apply_preset(name)
+        chosen = self.presets.itemData(index)
+        if chosen:
+            kind, name = chosen
+            if kind == "style":
+                self.session.apply_style(name)
+            else:
+                self.session.apply_preset(name)
         self.presets.setCurrentIndex(0)
 
     # History and snapshots (#83)
