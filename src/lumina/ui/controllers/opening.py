@@ -23,6 +23,9 @@ class Opening(QObject):
         # A photo asked for that the library does not have yet (its folder is being
         # scanned), opened as it arrives
         self._opening = None
+        # The folder whose scan the photo asked for waits for, or None. Until the scan
+        # ends, a grid load without the photo may have been read before the scan wrote it.
+        self._scan_of = None
         # Rows a scan wrote arrive as inserted; a load that ends has all there is
         model.rowsInserted.connect(lambda: self._open_arrived())
         model.loading_changed.connect(lambda loading: loading or self._open_arrived(loaded=True))
@@ -47,12 +50,14 @@ class Opening(QObject):
                 self.parent(), "Cannot Open", f"{path}\n\nThis is not a photo Lumina can open."
             )
             return
-        folder, _photo = self.service.locate_photo(path)
+        folder, photo = self.service.locate_photo(path)
         if folder is None:
             self.show_quick(path)
             return
         self.parent().present()
         self._opening = os.path.realpath(path)
+        # Not in the library yet: it comes with the folder's scan
+        self._scan_of = folder if photo is None else None
         self.sidebar.select(folder)
         self._open_arrived()
 
@@ -73,25 +78,37 @@ class Opening(QObject):
         path = view.path
         view.close()
         self.parent().present()
-        if self.browser.add_folder(folder) is not None:
+        folder_id = self.browser.add_folder(folder)
+        if folder_id is not None:
             self._opening = path
+            self._scan_of = folder_id
             self._open_arrived()
 
     def on_job_ended(self, _status):
+        if self._scan_of is not None:
+            if self.service.scan_pending(self._scan_of):
+                return
+            self._scan_of = None
         self._open_arrived(scanned=True)
 
     def _open_arrived(self, loaded=False, scanned=False):
         """The photo asked for, once the grid has it. The grid fills while the folder is
-        scanned. It is given up when the grid has loaded and the library has the photo but
-        the grid not (a filter hides it), or when the scan ended and the library still
-        has no such photo."""
+        scanned. Once the scan has ended (or when there is none to wait for), it is given
+        up when the grid has loaded and the library has the photo but the grid not (a
+        filter hides it), or when the library still has no such photo. While the scan
+        runs, a load is no answer: its rows may be older than the photo."""
         path = self._opening
         if path is None:
             return
         _folder, photo = self.service.locate_photo(path)
         row = self.model.row_of(photo) if photo is not None else None
         if row is not None:
-            self._opening = None
+            self._opening = self._scan_of = None
             self.nav.show_photo(row)
-        elif (scanned and photo is None) or (loaded and photo is not None):
+        elif self._scan_of is not None:
+            return
+        elif photo is None:
+            if scanned:
+                self._opening = None
+        elif loaded or (scanned and not self.model.is_loading()):
             self._opening = None

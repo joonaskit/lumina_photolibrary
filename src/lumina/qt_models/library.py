@@ -1052,6 +1052,10 @@ class LibraryService(QObject):
         SearchService's."""
         self.jobs.cancel()
 
+    def scan_pending(self, folder_id):
+        """Whether a scan of the folder is running or waits to run."""
+        return any(job.folder_id == folder_id for job in self.jobs.jobs())
+
     def _scanning(self, folder_id):
         return self.jobs.running is not None and self.jobs.running.folder_id == folder_id
 
