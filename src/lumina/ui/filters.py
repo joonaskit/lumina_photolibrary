@@ -1,14 +1,21 @@
-"""Year, camera, lens, flag, rating, edit state and keyword, above the grid: what is shown, and
-nothing else. Clear at the right end shows everything again. The row wraps when the window
-is narrow."""
+"""Year, camera, lens, flag, rating, edit state, merge, sharpness and keyword, above the
+grid: what is shown, and nothing else. Clear at the right end shows everything again. The
+row wraps when the window is narrow."""
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QFrame, QPushButton, QSizePolicy, QWidget
 
 from lumina.core import keywords as keywordm
-from lumina.core.dbtypes import PICKED, REJECTED, UNFLAGGED
+from lumina.core.dbtypes import HDR, PANORAMA, PICKED, REJECTED, UNFLAGGED
 from lumina.integration import style
-from lumina.qt_models.library_model import BLURRY, EDITED, NOT_RATED, UNEDITED
+from lumina.qt_models.library_model import (
+    BLURRY,
+    EDITED,
+    MERGED,
+    NOT_MERGED,
+    NOT_RATED,
+    UNEDITED,
+)
 from lumina.ui.flow_layout import FlowLayout
 
 FLAG_CHOICES = (
@@ -34,6 +41,14 @@ EDIT_CHOICES = (
     ("Unedited", UNEDITED),
 )
 
+MERGE_CHOICES = (
+    ("Merged and unmerged", None),
+    ("Merges", MERGED),
+    ("HDR", HDR),
+    ("Panoramas", PANORAMA),
+    ("Not merges", NOT_MERGED),
+)
+
 # Blurry is measured against the best photo of the photo's stack, so only stacks have any
 SHARPNESS_CHOICES = (
     ("Sharp and blurry", None),
@@ -50,6 +65,8 @@ class FilterBar(QWidget):
     rating_changed = Signal(object)
     # EDITED or UNEDITED to show only those, or None for all
     edit_changed = Signal(object)
+    # MERGED, NOT_MERGED, HDR or PANORAMA to show only those, or None for all
+    merge_changed = Signal(object)
     # BLURRY to show only the blurry photos of stacks, or None for all
     sharpness_changed = Signal(object)
     # A keyword path to show only the photos given it or one below it, or None for all
@@ -69,6 +86,8 @@ class FilterBar(QWidget):
         self.flag = self._fixed_combo(FLAG_CHOICES, self.flag_changed)
         self.rating = self._fixed_combo(RATING_CHOICES, self.rating_changed)
         self.edit = self._fixed_combo(EDIT_CHOICES, self.edit_changed)
+        self.merge = self._fixed_combo(MERGE_CHOICES, self.merge_changed)
+        self.merge.setToolTip("HDR merges and panoramas, or the photos that are not merges")
         self.sharpness = self._fixed_combo(SHARPNESS_CHOICES, self.sharpness_changed)
         self.sharpness.setToolTip(
             "Photos much less sharp than the sharpest of their stack, to reject or review"
@@ -83,7 +102,7 @@ class FilterBar(QWidget):
         divider.setObjectName("divider")
         divider.setFixedWidth(1)
         layout.add_separator(divider)
-        for combo in (self.flag, self.rating, self.edit, self.sharpness, self.keyword):
+        for combo in self._done_combos():
             layout.addWidget(combo)
             combo.currentIndexChanged.connect(self._update_clear)
         for combo in (self.year, self.camera, self.lens):
@@ -112,16 +131,12 @@ class FilterBar(QWidget):
             widget.setFixedHeight(style.row_height())
 
     def _combos(self):
-        return (
-            self.year,
-            self.camera,
-            self.lens,
-            self.flag,
-            self.rating,
-            self.edit,
-            self.sharpness,
-            self.keyword,
-        )
+        return (self.year, self.camera, self.lens, *self._done_combos())
+
+    def _done_combos(self):
+        """The choices of what was done with the photos, after the divider, each with a
+        signal of its own."""
+        return (self.flag, self.rating, self.edit, self.merge, self.sharpness, self.keyword)
 
     def _update_clear(self):
         active = any(combo.currentIndex() for combo in self._combos())
@@ -136,11 +151,7 @@ class FilterBar(QWidget):
     def clear(self):
         """Every filter back to all, each signal once for what changed."""
         before = self.values()
-        changed = [
-            combo
-            for combo in (self.flag, self.rating, self.edit, self.sharpness, self.keyword)
-            if combo.currentIndex()
-        ]
+        changed = [combo for combo in self._done_combos() if combo.currentIndex()]
         for combo in self._combos():
             combo.blockSignals(True)
             combo.setCurrentIndex(0)
@@ -152,6 +163,7 @@ class FilterBar(QWidget):
             self.flag: self.flag_changed,
             self.rating: self.rating_changed,
             self.edit: self.edit_changed,
+            self.merge: self.merge_changed,
             self.sharpness: self.sharpness_changed,
             self.keyword: self.keyword_changed,
         }
@@ -196,17 +208,17 @@ class FilterBar(QWidget):
         self.keyword.setCurrentIndex(max(index, 0))
 
     def apply(self, values):
-        """Choose year, camera, lens, flag, rating, edit state and keyword from the dict
-        `values` (keys "year", "camera", "lens", "flag", "rating", "edit", "keyword";
-        a missing one is any); a choice that is not there is any. Signals once for the
-        year, camera and lens together."""
+        """Choose year, camera, lens, flag, rating, edit state, merge, sharpness and keyword
+        from the dict `values` (keys "year", "camera", "lens", "flag", "rating", "edit",
+        "merge", "sharpness", "keyword"; a missing one is any); a choice that is not there
+        is any. Signals once for the year, camera and lens together."""
         before = self.values()
         for name in ("year", "camera", "lens"):
             combo = getattr(self, name)
             combo.blockSignals(True)
             combo.setCurrentIndex(max(combo.findData(values.get(name)), 0))
             combo.blockSignals(False)
-        for name in ("flag", "rating", "edit", "sharpness", "keyword"):
+        for name in ("flag", "rating", "edit", "merge", "sharpness", "keyword"):
             combo = getattr(self, name)
             combo.setCurrentIndex(max(combo.findData(values.get(name)), 0))
         self._update_clear()
@@ -216,6 +228,10 @@ class FilterBar(QWidget):
     def edit_value(self):
         """EDITED or UNEDITED to show only those, or None for all."""
         return self.edit.currentData()
+
+    def merge_value(self):
+        """MERGED, NOT_MERGED, HDR or PANORAMA to show only those, or None for all."""
+        return self.merge.currentData()
 
     def sharpness_value(self):
         """BLURRY to show only the blurry photos of stacks, or None for all."""

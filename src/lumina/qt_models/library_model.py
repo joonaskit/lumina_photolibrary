@@ -73,6 +73,9 @@ STARS = (1, 2, 3, 4, 5)
 # The edit filter: only photos with an edit (of their own, not a virtual copy's), or
 # only those without
 EDITED, UNEDITED = "edited", "unedited"
+# The merge filter: any merge (HDR or panorama), or no merge; dbm.HDR or dbm.PANORAMA for
+# that kind only. A virtual copy of a merge is that merge.
+MERGED, NOT_MERGED = "merged", "not_merged"
 BLURRY = "blurry"
 
 TEXT, SIMILAR = "text", "similar"
@@ -107,6 +110,8 @@ class LibraryModel(QAbstractListModel):
         self.flag_filter = None
         # EDITED or UNEDITED to show only those, or None for any
         self.edit_filter = None
+        # MERGED, NOT_MERGED, dbm.HDR or dbm.PANORAMA to show only those, or None for any
+        self.merge_filter = None
         # BLURRY to show only the photos much less sharp than the best of their stack, or
         # None for any
         self.sharpness_filter = None
@@ -357,6 +362,15 @@ class LibraryModel(QAbstractListModel):
             return True
         return (photo.edited is not None) == (self.edit_filter == EDITED)
 
+    def _merge_passes(self, photo):
+        if self.merge_filter is None:
+            return True
+        if self.merge_filter == MERGED:
+            return photo.derived is not None
+        if self.merge_filter == NOT_MERGED:
+            return photo.derived is None
+        return photo.derived == self.merge_filter
+
     def _sharpness_passes(self, photo):
         if self.sharpness_filter is None:
             return True
@@ -386,6 +400,7 @@ class LibraryModel(QAbstractListModel):
     def _kept_passes(self, photo):
         return (
             self._edit_passes(photo)
+            and self._merge_passes(photo)
             and self._rating_passes(photo)
             and self._keyword_passes(photo)
             and self._sharpness_passes(photo)
@@ -469,6 +484,14 @@ class LibraryModel(QAbstractListModel):
         """Show only photos with an edit (EDITED) or without one (UNEDITED), or any (None)."""
         if which != self.edit_filter:
             self.edit_filter = which
+            self._kept.clear()
+            self._show(self._compose(), reset=False)
+
+    def set_merge_filter(self, which):
+        """Show only merges (MERGED), HDR merges (dbm.HDR), panoramas (dbm.PANORAMA) or
+        photos that are not merges (NOT_MERGED), or any (None)."""
+        if which != self.merge_filter:
+            self.merge_filter = which
             self._kept.clear()
             self._show(self._compose(), reset=False)
 

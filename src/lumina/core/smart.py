@@ -24,6 +24,9 @@ class SmartQuery:
     rating: int | None = None
     # "edited" or "unedited"
     edit: str | None = None
+    # "merged" (HDR or panorama), "hdr", "panorama" or "not_merged"; a virtual copy of a
+    # merge is that merge
+    merge: str | None = None
     # A keyword path: the photos given it or one below it
     keyword: str | None = None
     # A search text: the photos that match it, best first
@@ -50,7 +53,7 @@ class SmartQuery:
 
     def passes(self, photo, keyword_paths):
         """Whether `photo` (a PhotoRow) is picked by the part that is not the database's:
-        flag, stars, edit and keyword. `keyword_paths` is {keyword id: path}. The search
+        flag, stars, edit, merge and keyword. `keyword_paths` is {keyword id: path}. The search
         text is not tested here: it ranks, and sharpness needs the photo's stack."""
         if self.flag is not None and photo.flag != self.flag:
             return False
@@ -61,6 +64,8 @@ class SmartQuery:
                 return False
         if self.edit is not None and (photo.edited is not None) != (self.edit == "edited"):
             return False
+        if self.merge is not None and not _merge_passes(self.merge, photo.derived):
+            return False
         if self.keyword is not None:
             return any(
                 keywordm.within(keyword_paths[k], self.keyword)
@@ -68,3 +73,11 @@ class SmartQuery:
                 if k in keyword_paths
             )
         return True
+
+
+def _merge_passes(merge, derived):
+    if merge == "merged":
+        return derived is not None
+    if merge == "not_merged":
+        return derived is None
+    return derived == merge

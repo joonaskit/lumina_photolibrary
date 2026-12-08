@@ -168,6 +168,12 @@ class Browser(QObject):
         self.model.set_edit_filter(which)
         self.nav.status_changed.emit()
 
+    def set_merge_filter(self, which):
+        """Show only merges, only HDR merges, only panoramas, only photos that are not
+        merges, or all."""
+        self.model.set_merge_filter(which)
+        self.nav.status_changed.emit()
+
     def set_sharpness_filter(self, which):
         """Show only the blurry photos of stacks, or all."""
         self.model.set_sharpness_filter(which)
