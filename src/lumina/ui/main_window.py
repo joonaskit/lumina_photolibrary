@@ -526,6 +526,7 @@ class MainWindow(QMainWindow):
         self.filters.flag_changed.connect(browser.set_flag_filter)
         self.filters.rating_changed.connect(browser.set_rating_filter)
         self.filters.edit_changed.connect(browser.set_edit_filter)
+        self.filters.merge_changed.connect(browser.set_merge_filter)
         self.filters.sharpness_changed.connect(browser.set_sharpness_filter)
         self.flag_options.rejected_changed.connect(self.grid_page.set_rejected)
         self.flag_options.rejected_changed.connect(nav.status_changed)

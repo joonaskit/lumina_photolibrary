@@ -273,6 +273,42 @@ def test_a_smart_query_picks_photos_by_flag_stars_edit_and_keyword(library, phot
     assert picks() == [a, b, c]
 
 
+def test_a_smart_query_keeps_the_merge_choice_and_reads_one_saved_without_it():
+    for merge in ("merged", "hdr", "panorama", "not_merged"):
+        query = SmartQuery(merge=merge, flag=1)
+        assert SmartQuery.from_json(query.to_json()) == query
+        assert not SmartQuery(merge=merge).is_empty()
+    # Saved before the merge filter was there
+    older = json.dumps({"version": 1, "edit": "edited"})
+    assert SmartQuery.from_json(older) == SmartQuery(edit="edited")
+    assert SmartQuery.from_json(older).merge is None
+
+
+def test_a_smart_query_picks_photos_by_merge(library, photos):
+    a, b, _c = photos
+    folder = library.folders()[0].id
+    for photo_id, kind in ((a, dbm.HDR), (b, dbm.PANORAMA)):
+        photo = next(p for p in library.photos() if p.id == photo_id)
+        source = dbm.Source(photo.volume_key, f"source-of-{photo_id}.jpg")
+        job = library.add_derived_job(kind, "{}", [source], folder)
+        library.set_derived_result(library.job(job).derived_id, photo.volume_key, photo.path)
+    library.set_flags({a: 1})
+    rows = {row.id: row for row in library.photos()}
+    assert [rows[p].derived for p in photos] == [dbm.HDR, dbm.PANORAMA, None]
+
+    def picks(**fields):
+        query = SmartQuery(**fields)
+        return sorted(p for p, row in rows.items() if query.passes(row, {}))
+
+    assert picks(merge="merged") == [a, b]
+    assert picks(merge="hdr") == [a]
+    assert picks(merge="panorama") == [b]
+    assert picks(merge="not_merged") == [photos[2]]
+    assert picks(merge="merged", flag=1) == [a]
+    assert picks(merge="panorama", flag=1) == []
+    assert picks() == sorted(photos)
+
+
 def test_a_smart_query_gives_the_filter_the_database_runs(library, photos):
     library.write_metadata(read=[(photos[0], "1", Metadata(model="A", lens="L"))])
 
