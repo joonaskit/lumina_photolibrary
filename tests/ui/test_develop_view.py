@@ -14,6 +14,7 @@ from lumina.core.edit.params import (
     Grading,
     Grain,
     Hsl,
+    Monochrome,
     NoiseReduction,
     Params,
     Perspective,
@@ -795,6 +796,7 @@ def test_the_preset_dialog_starts_with_the_look_and_not_the_framing(qtbot):
         "noise",
         "colour",
         "hsl",
+        "monochrome",
         "grading",
         "curves",
         "matte",
@@ -1358,3 +1360,58 @@ def test_a_snapshot_is_made_applied_and_deleted_from_the_panel(qtbot, window, mo
         view.delete_snapshot_button.click()
     assert view.snapshot_list.count() == 0
     assert not view.delete_snapshot_button.isEnabled()
+
+
+# Black and white (#158)
+
+
+def test_black_and_white_turns_on_and_off_the_colour_controls(qtbot, window):
+    open_editor(qtbot, window)
+    view = window.develop
+
+    view.monochrome_on.click()
+
+    assert window.session.params.monochrome == Monochrome(enabled=True)
+    assert not view.colour["saturation"].isEnabled()
+    assert not view.hsl["hue"].isEnabled()
+    assert not any(button.isEnabled() for button in view.band_group.buttons())
+    assert view.colour["saturation"].toolTip() == "Off in black and white"
+
+    window.undo_action.trigger()
+
+    assert not view.monochrome_on.isChecked()
+    assert view.colour["saturation"].isEnabled() and view.hsl["hue"].isEnabled()
+    assert all(button.isEnabled() for button in view.band_group.buttons())
+    assert view.band_group.buttons()[0].toolTip() == "Red"
+
+
+def test_the_mix_sliders_commit_their_band(qtbot, window):
+    open_editor(qtbot, window)
+    window.develop.monochrome_on.click()
+
+    drag(window.develop.mix["blue"], -40)
+
+    assert window.session.params.monochrome == Monochrome(enabled=True, blue=-40)
+    assert window.develop.mix["blue"].value_label.text() == "-40"
+
+
+def test_v_toggles_black_and_white(qtbot, window):
+    open_editor(qtbot, window)
+
+    press(qtbot, window, Qt.Key.Key_V)
+    assert window.session.params.monochrome.enabled
+    assert window.develop.monochrome_on.isChecked()
+
+    press(qtbot, window, Qt.Key.Key_V)
+    assert not window.session.params.monochrome.enabled
+
+
+def test_a_saved_preset_keeps_black_and_white(qtbot, window, monkeypatch):
+    open_editor(qtbot, window)
+    window.session.commit(Params(exposure=1.0, monochrome=Monochrome(enabled=True, red=30)))
+    save_preset_as(monkeypatch, window, "Mono")
+    window.session.commit(Params())
+
+    window.session.apply_preset("Mono")
+
+    assert window.session.params == Params(monochrome=Monochrome(enabled=True, red=30))

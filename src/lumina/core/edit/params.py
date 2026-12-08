@@ -15,7 +15,7 @@ import json
 import math
 from dataclasses import dataclass, field, replace
 
-VERSION = 12
+VERSION = 13
 
 # Ranges, in the units the pipeline uses
 EXPOSURE = (-5.0, 5.0)  # stops
@@ -29,6 +29,7 @@ DEFAULT_SHARPEN_DETAIL = 25.0
 DEFAULT_NOISE_DETAIL = 50.0
 COLOUR = (-100.0, 100.0)  # vibrance, saturation: see colour.py
 HSL = (-100.0, 100.0)  # a band's hue, saturation, luminance: see hsl.py
+MIX = (-100.0, 100.0)  # a band's brightness in black and white: see monochrome.py
 HUE = (0.0, 360.0)  # degrees: a grading wheel's hue
 WHEEL = (0.0, 100.0)  # a grading wheel's saturation
 GRADING = (-100.0, 100.0)  # a grading wheel's luminance, and the balance
@@ -288,6 +289,25 @@ class Hsl:
 
 
 @dataclass(frozen=True)
+class Monochrome:
+    # Black and white (monochrome.py): off, or on with how much lighter or darker each
+    # colour band turns out, -100 to 100, as a coloured filter would make it
+    enabled: bool = False
+    red: float = 0.0
+    orange: float = 0.0
+    yellow: float = 0.0
+    green: float = 0.0
+    aqua: float = 0.0
+    blue: float = 0.0
+    purple: float = 0.0
+    magenta: float = 0.0
+
+    def is_identity(self):
+        # Off, whatever the mix says
+        return not self.enabled
+
+
+@dataclass(frozen=True)
 class Wheel:
     # A colour grading wheel: the tint's hue (degrees) and strength (0 to 100), and
     # how much lighter or darker its range gets (-100 to 100)
@@ -491,6 +511,7 @@ class Params:
     noise: NoiseReduction = field(default_factory=NoiseReduction)
     colour: Colour = field(default_factory=Colour)
     hsl: Hsl = field(default_factory=Hsl)
+    monochrome: Monochrome = field(default_factory=Monochrome)
     grading: Grading = field(default_factory=Grading)
     curves: Curves = field(default_factory=Curves)
     matte: Matte = field(default_factory=Matte)
@@ -535,6 +556,10 @@ class Params:
             "hsl": {
                 band: {name: float(getattr(getattr(self.hsl, band), name)) for name in BAND_FIELDS}
                 for band in BANDS
+            },
+            "monochrome": {
+                "enabled": self.monochrome.enabled,
+                **{band: float(getattr(self.monochrome, band)) for band in BANDS},
             },
             "grading": {
                 **{
@@ -669,6 +694,7 @@ def from_dict(data):
     noise = _section(data, "noise")
     colour = _section(data, "colour")
     hsl = _section(data, "hsl")
+    monochrome = _section(data, "monochrome")
     grading = _section(data, "grading")
     vignette = _section(data, "vignette")
     grain = _section(data, "grain")
@@ -717,6 +743,10 @@ def from_dict(data):
                 )
                 for band in BANDS
             }
+        ),
+        monochrome=Monochrome(
+            enabled=monochrome.get("enabled") is True,
+            **{band: _number(monochrome.get(band), 0.0, MIX) for band in BANDS},
         ),
         grading=Grading(
             **{
@@ -898,6 +928,11 @@ def _to_12(data):
     return {"masks": [], **data}
 
 
+def _to_13(data):
+    # Version 13 added black and white: off, so it looks as it did
+    return {"monochrome": {"enabled": False, **{band: 0.0 for band in BANDS}}, **data}
+
+
 _MIGRATIONS = {
     1: _to_2,
     2: _to_3,
@@ -910,6 +945,7 @@ _MIGRATIONS = {
     9: _to_10,
     10: _to_11,
     11: _to_12,
+    12: _to_13,
 }
 
 
@@ -962,6 +998,7 @@ SECTIONS = (
     "noise",
     "colour",
     "hsl",
+    "monochrome",
     "grading",
     "curves",
     "matte",

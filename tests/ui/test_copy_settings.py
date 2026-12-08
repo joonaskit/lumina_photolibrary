@@ -109,6 +109,7 @@ def test_the_copy_dialog_starts_with_the_exposure_and_the_look(qtbot):
         "noise",
         "colour",
         "hsl",
+        "monochrome",
         "grading",
         "curves",
         "matte",
