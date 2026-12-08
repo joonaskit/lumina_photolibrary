@@ -1,6 +1,6 @@
 """Lumina: a local desktop photo library."""
 
-__version__ = "0.2.1"
+__version__ = "0.2.5"
 
 # What the About page says (ui/settings_dialog.py), as pyproject.toml and NOTICE have it
 DESCRIPTION = "A local desktop photo library with semantic search and a non-destructive editor"
