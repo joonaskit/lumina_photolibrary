@@ -1415,3 +1415,66 @@ def test_a_saved_preset_keeps_black_and_white(qtbot, window, monkeypatch):
     window.session.apply_preset("Mono")
 
     assert window.session.params == Params(monochrome=Monochrome(enabled=True, red=30))
+
+
+# Built-in styles (#159)
+
+
+def combo_item(combo, text):
+    index = combo.findText(text)
+    assert index >= 0, text
+    return index
+
+
+def test_the_styles_are_listed_before_the_presets_under_headings(qtbot, window, monkeypatch):
+    open_editor(qtbot, window)
+    window.session.commit(Params(exposure=0.5))
+    save_preset_as(monkeypatch, window, "Mine", ["exposure"])
+    qtbot.waitUntil(lambda: window.develop.presets.findText("  Mine") >= 0, timeout=TIMEOUT)
+    combo = window.develop.presets
+    model = combo.model()
+
+    styles_at = combo_item(combo, "Styles")
+    presets_at = combo_item(combo, "Your presets")
+    style_at = combo_item(combo, "  B&W neutral")
+    assert styles_at < style_at < presets_at < combo_item(combo, "  Mine")
+    assert not model.item(styles_at).isEnabled() and not model.item(presets_at).isEnabled()
+    assert "Black and white" in combo.itemData(style_at, Qt.ItemDataRole.ToolTipRole)
+    settled(qtbot, window)
+
+
+def test_choosing_a_style_applies_it_as_one_change(qtbot, window):
+    open_editor(qtbot, window)
+    window.session.commit(Params(exposure=0.5))
+    combo = window.develop.presets
+
+    combo.activated.emit(combo_item(combo, "  B&W high contrast"))
+
+    params = window.session.params
+    assert params.exposure == 0.5 and params.monochrome.enabled
+    assert params.basic.contrast == 35
+    assert combo.currentIndex() == 0
+    window.undo_action.trigger()
+    assert window.session.params == Params(exposure=0.5)
+    settled(qtbot, window)
+
+
+def test_a_preset_named_as_a_style_is_kept_apart(qtbot, window, monkeypatch):
+    open_editor(qtbot, window)
+    window.session.commit(Params(exposure=1.5))
+    save_preset_as(monkeypatch, window, "Faded", ["exposure"])
+    combo = window.develop.presets
+    # Listed twice: the style, then the preset
+    qtbot.waitUntil(
+        lambda: [combo.itemText(i) for i in range(combo.count())].count("  Faded") == 2,
+        timeout=TIMEOUT,
+    )
+    window.session.commit(Params())
+    texts = [combo.itemText(i) for i in range(combo.count())]
+    preset_at = len(texts) - 1 - texts[::-1].index("  Faded")
+
+    combo.activated.emit(preset_at)
+    assert window.session.params == Params(exposure=1.5)
+    combo.activated.emit(texts.index("  Faded"))
+    assert window.session.params.exposure == 1.5 and window.session.params.matte.black == 0.15
+    settled(qtbot, window)
