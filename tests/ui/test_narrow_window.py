@@ -49,7 +49,7 @@ def test_at_a_narrow_width_every_filter_can_be_reached(qtbot):
     narrow = bar.minimumSizeHint().width() + 20
     bar.resize(narrow, bar.layout().heightForWidth(narrow))
     qtbot.waitUntil(lambda: bar.clear_button.geometry().bottom() > one_row)
-    for widget in (*bar._combos(), bar.save_button):
+    for widget in (*bar._combos(), bar.sort, bar.direction, bar.save_button):
         assert inside(widget, bar), widget
     # Clear and Save… stay at the right end
     assert bar.save_button.geometry().right() == bar.contentsRect().right()

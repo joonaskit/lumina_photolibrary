@@ -102,9 +102,9 @@ def test_the_photo_opens_when_the_grid_was_read_before_the_scan_wrote_it(
     real = library_model._query
     stale = []
 
-    def query(path, shown, settle):
+    def query(path, *rest):
         if stale:
-            return real(path, shown, settle)
+            return real(path, *rest)
         stale.append(True)
         deadline = time.monotonic() + TIMEOUT / 1000
         with dbm.Library(path) as library:

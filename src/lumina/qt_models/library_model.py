@@ -1,4 +1,5 @@
-"""The photos the grid shows: the library's photos through a Filter, oldest first.
+"""The photos the grid shows: the library's photos through a Filter, in the order chosen
+(oldest first unless another is: `set_sort`), sorted off the window's thread.
 
 The query runs on a worker thread with a connection of its own, so a library of a
 few hundred thousand photos never stalls the window. While a scan writes, the rows
@@ -26,7 +27,8 @@ from PySide6.QtCore import QAbstractListModel, QMimeData, QModelIndex, Qt, QTime
 
 from lumina.core import db as dbm
 from lumina.core import keywords as keywordm
-from lumina.core import sharpness
+from lumina.core import order, sharpness
+from lumina.core.dbtypes import BY_TIME
 from lumina.qt_models import workers
 from lumina.qt_models.thumbnails import Thumbnails
 
@@ -121,6 +123,11 @@ class LibraryModel(QAbstractListModel):
         # A keyword path to show only the photos given it or one below it, or None for any
         self.keyword_filter = None
         self.rejected = DIM
+        # The order of the rows: a key of dbtypes.SORT_KEYS, and whether it is reversed
+        self.sort = (BY_TIME, False)
+        # While searching: whether the matches are in the search's order (best first)
+        # rather than `sort`'s. Each search starts with it
+        self.relevance = True
         # Every row of the filter; `_ranked` the ids a search found, best first; `_rows`
         # what is shown
         self._all = []
@@ -145,6 +152,9 @@ class LibraryModel(QAbstractListModel):
         self._loading = False
         self._querying = False
         self._generation = 0
+        # Of the sorts of `_all` asked for: the last, so an older one that ends late is
+        # not taken
+        self._sorting = 0
         self.thumbnails = Thumbnails(self)
         self.thumbnails.changed.connect(self._thumbnail_changed)
         self.failed = self.thumbnails.failed
@@ -237,6 +247,8 @@ class LibraryModel(QAbstractListModel):
     def _start_search(self, search):
         if search == self.search:
             return
+        if search is not None and self.search is None:
+            self.relevance = True
         self.search = search
         self._kept.clear()
         self.thumbnails.clear()
@@ -278,39 +290,99 @@ class LibraryModel(QAbstractListModel):
         generation = self._generation
         self._set_loading(True)
         self._querying = True
+        sort = self.sort
         workers.submit(
             _query,
             self.service.path,
             self.filter,
             self.service.settle,
-            on_done=lambda rows: self._loaded(generation, rows, reset),
+            sort,
+            on_done=lambda rows: self._loaded(generation, rows, reset, sort),
             on_error=lambda _error: self._loaded(generation, [], reset),
             owner=self,
             lane=workers.IO,
         )
 
-    def _loaded(self, generation, rows, reset):
+    def _loaded(self, generation, rows, reset, sort=None):
         if generation != self._generation:
             return
         self._querying = False
         if not reset:
             self._keep_edited_photos(rows)
-        self._all = rows
-        self._positions = {row.id: number for number, row in enumerate(rows)}
-        self._stacks = _stacks_of(rows)
+        self._take_rows(rows)
+        if sort is not None and sort != self.sort:
+            # The order was changed while the rows were read: sorted again on a worker
+            self._sort_rows()
         if self.search is not None:
             self._run_search(reset)
             return
         self._show(self._compose(), reset)
         self._set_loading(False)
 
+    def _take_rows(self, rows):
+        self._all = rows
+        self._positions = {row.id: number for number, row in enumerate(rows)}
+        self._stacks = _stacks_of(rows)
+
+    # The order
+
+    def set_sort(self, key, descending=False):
+        """Order the photos by `key` (of dbtypes.SORT_KEYS), reversed when `descending`.
+        Sorted on a worker; shown when it is done. While searching, it also stops the
+        search's own order (`set_relevance`)."""
+        changed = (key, descending) != self.sort
+        self.sort = (key, descending)
+        if self.search is not None and self.relevance:
+            self.relevance = False
+            if not changed:
+                self._show(self._compose(), reset=False)
+        if changed:
+            self._sort_rows()
+
+    def set_relevance(self, on=True):
+        """While searching: show the matches best first (True) or in `sort`'s order."""
+        if on != self.relevance:
+            self.relevance = on
+            if self.search is not None:
+                self._show(self._compose(), reset=False)
+
+    def _sort_rows(self):
+        self._sorting += 1
+        sorting, rows, sort = self._sorting, self._all, self.sort
+
+        def sorted_(places):
+            # Not if the rows were read again meanwhile (they come sorted as now asked)
+            # or another order was asked for. A row replaced in place meanwhile (a flag
+            # set) is taken as it is now
+            if sorting != self._sorting or rows is not self._all:
+                return
+            self._take_rows([rows[place] for place in places])
+            if not self._querying:
+                self._show(self._compose(), reset=False)
+
+        workers.submit(
+            order.positions,
+            rows,
+            *sort,
+            on_done=sorted_,
+            on_error=lambda _error: None,
+            owner=self,
+            lane=workers.IO,
+        )
+
     # What is shown
 
-    def _compose(self):
+    def _base(self):
+        """The photos of the filter, or of the search, in the order they are shown in."""
         if self._ranked is None:
-            base = self._all
-        else:
-            base = [self._all[self._positions[i]] for i in self._ranked if i in self._positions]
+            return self._all
+        if self.relevance:
+            return [self._all[self._positions[i]] for i in self._ranked if i in self._positions]
+        matches = set(self._ranked)
+        return [photo for photo in self._all if photo.id in matches]
+
+    def _compose(self):
+        base = self._base()
         shown = [photo for photo in base if self._passes(photo)]
         # Blurry photos are asked for one by one, whatever the top of their stack is
         return self._open_copies(shown if self.sharpness_filter else self._fold(shown))
@@ -533,10 +605,7 @@ class LibraryModel(QAbstractListModel):
         if self.flag_filter is None and self.rejected != HIDE:
             return 0
         # Of the photos the edit and rating filters let through, those the flags leave out
-        if self._ranked is None:
-            base = self._all
-        else:
-            base = [self._all[self._positions[i]] for i in self._ranked if i in self._positions]
+        base = self._base()
 
         wanted = self._kept_passes
 
@@ -922,12 +991,15 @@ def _stacks_of(rows):
     }
 
 
-def _query(path, shown, settle):
+def _query(path, shown, settle, sort):
     # The writes the window queued are in the library before it is read, so a flag just
     # set is not read back as it was
     settle()
     with dbm.Library(path) as library:
-        return library.photos(shown)
+        rows = library.photos(shown)
+    # The library gives them oldest first: another order is made here, off the window's
+    # thread
+    return rows if sort == (BY_TIME, False) else order.ordered(rows, *sort)
 
 
 def _nocase(text):

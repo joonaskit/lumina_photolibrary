@@ -6,7 +6,7 @@ import os
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from lumina.core.dbtypes import Filter
+from lumina.core.dbtypes import RELEVANCE, Filter
 from lumina.ui import settings
 from lumina.ui.window_common import _DEVELOP, _EMPTY, _GRID, _VIEWER, APP_NAME
 
@@ -25,6 +25,13 @@ class Browser(QObject):
         self.messages = messages
         nav.page_changed.connect(self.update_title)
         nav.viewed_changed.connect(self.update_title)
+        # The order chosen last; while searching, the one chosen is not remembered
+        sort = settings.sort()
+        model.set_sort(*sort)
+        filters.set_sort(*sort)
+        self._searching = False
+        model.search_changed.connect(self._on_search_changed)
+        filters.sort_changed.connect(self.set_sort)
 
     # The library's folders
 
@@ -173,6 +180,28 @@ class Browser(QObject):
         merges, or all."""
         self.model.set_merge_filter(which)
         self.nav.status_changed.emit()
+
+    def set_sort(self, key, descending):
+        """Show the photos in the order `key` (of SORT_KEYS), or a search's matches best
+        first (RELEVANCE). Remembered when not searching."""
+        if key == RELEVANCE:
+            self.model.set_relevance(True)
+            return
+        self.model.set_sort(key, descending)
+        if not self.model.is_searching():
+            settings.set_sort(key, descending)
+
+    def _on_search_changed(self):
+        searching = self.model.is_searching()
+        if searching == self._searching:
+            return
+        self._searching = searching
+        self.filters.show_relevance(searching)
+        if not searching:
+            # The order chosen for the search was for it only
+            sort = settings.sort()
+            self.filters.set_sort(*sort)
+            self.model.set_sort(*sort)
 
     def set_sharpness_filter(self, which):
         """Show only the blurry photos of stacks, or all."""
