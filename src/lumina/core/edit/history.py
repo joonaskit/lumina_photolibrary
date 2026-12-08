@@ -15,6 +15,7 @@ _TITLES = {
     "noise": "Noise Reduction",
     "colour": "Colour",
     "hsl": "HSL",
+    "monochrome": "Black & White",
     "grading": "Colour Grading",
     "curves": "Tone Curve",
     "matte": "Matte",
@@ -34,7 +35,16 @@ _TITLES = {
 # Contrast"
 _PLAIN = {"basic", "presence", "colour", "white_balance"}
 # Values that go both ways from 0, shown with their sign
-_SIGNED = {"exposure", "white_balance", "basic", "presence", "colour", "hsl", "grading"}
+_SIGNED = {
+    "exposure",
+    "white_balance",
+    "basic",
+    "presence",
+    "colour",
+    "hsl",
+    "monochrome",
+    "grading",
+}
 _SIGNED_LEAVES = {"straighten", "balance"}
 # Values shown with as many decimals as their slider shows, even when whole
 _DECIMALS = {"exposure": 2, "straighten": 1}

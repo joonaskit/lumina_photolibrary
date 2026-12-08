@@ -20,7 +20,8 @@ in [0, 1]) and every step works on linear floats until the output encoding:
    per channel, so it is a LUT.
 4. Colour: the matte's shadow desaturation, then vibrance and saturation, the HSL
    bands and colour grading, on sRGB-encoded values (see colour.py, hsl.py and
-   grading.py).
+   grading.py). Black and white (monochrome.py) takes the place of vibrance, saturation
+   and the bands: the photo becomes greys before the grading, which can tone them.
 5. Detail: dehaze, noise reduction, clarity and texture, then sharpening. These look at
    the pixels around each one, so they need rows beyond a tile: see `render` (dehaze.py,
    denoise.py, detail.py and sharpen.py).
@@ -51,6 +52,7 @@ from lumina.core.edit import (
     hsl,
     lenscorrect,
     masks,
+    monochrome,
     perspective,
     sharpen,
 )
@@ -483,9 +485,9 @@ def haze_analysis(image, params, camera=None):
 @dataclass(frozen=True)
 class Plan:
     """What the steps after the tone step will do to a photo of `size` (height, width) as
-    rendered: `colour` (vividness, bands, grading), `detail` (the steps that look at
-    neighbours, see detail.py) and `effects` (vignette, grain), each None for nothing, and
-    `local`, the masks' adjustments (`LocalStep`), none for nothing."""
+    rendered: `colour` (vividness, bands, black and white, grading), `detail` (the steps
+    that look at neighbours, see detail.py) and `effects` (vignette, grain), each None for
+    nothing, and `local`, the masks' adjustments (`LocalStep`), none for nothing."""
 
     colour: tuple | None
     detail: tuple | None
@@ -508,8 +510,15 @@ def _plan(params, size, scale=1.0):
     of its full size, or None when there is nothing after the tone step."""
     vividness = (params.colour.vibrance, params.colour.saturation)
     bands = None if params.hsl.is_identity() else hsl.tables(params.hsl)
+    grey = None
+    if not params.monochrome.is_identity():
+        # In black and white there is no colour for vibrance, saturation or the bands
+        vividness, bands = (0.0, 0.0), None
+        grey = (monochrome.table(params.monochrome),)
     graded = None if params.grading.is_identity() else grading.prepare(params.grading)
-    coloured = (vividness, bands, graded) if any(vividness) or bands or graded else None
+    coloured = (
+        (vividness, bands, grey, graded) if any(vividness) or bands or grey or graded else None
+    )
     detail = _detail_plan(params, size, scale)
     vignette = None if params.vignette.is_identity() else effects.prepare_vignette(params.vignette)
     grain = None if params.grain.is_identity() else effects.prepare_grain(params.grain, size)
@@ -655,11 +664,13 @@ def _adjust(encoded, first, size, coloured, finishing, local=()):
         rows = encoded[start : start + colour.ROWS]
         row = first_row + start
         if coloured is not None:
-            vividness, bands, graded = coloured
+            vividness, bands, grey, graded = coloured
             if any(vividness):
                 colour.adjust_rows(rows, *vividness)
             if bands is not None:
                 hsl.adjust_rows(rows, bands)
+            if grey is not None:
+                monochrome.adjust_rows(rows, *grey)
             if graded is not None:
                 grading.adjust_rows(rows, graded)
         if local:

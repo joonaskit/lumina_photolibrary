@@ -39,7 +39,7 @@ _SIZE = 360 * _PER_DEGREE
 _CHROMA_FADE = (0.0, 0.06)
 
 
-def _blend(values):
+def blend(values):
     """The table of `values` (one per band) over the hue circle: each stands at its
     centre and they are smoothly stepped between."""
     centres = np.array((*CENTRES, 360.0))
@@ -64,7 +64,7 @@ def tables(hsl):
         ("luminance", MAX_LIGHTEN / 100.0),
     ):
         values = [getattr(band, field) for band in bands]
-        out.append(_blend(values).astype(np.float32) * np.float32(scale) if any(values) else None)
+        out.append(blend(values).astype(np.float32) * np.float32(scale) if any(values) else None)
     return tuple(out)
 
 

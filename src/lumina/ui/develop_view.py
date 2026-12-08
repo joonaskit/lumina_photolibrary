@@ -62,6 +62,7 @@ from lumina.core.edit.params import (
     LENS,
     MATTE_BLACK,
     MATTE_WHITE,
+    MIX,
     PERCENT,
     PERSPECTIVE,
     PRESENCE,
@@ -131,6 +132,7 @@ SECTIONS = (
     ("white_balance", "WHITE BALANCE"),
     ("colour", "COLOUR"),
     ("hsl", "HSL"),
+    ("monochrome", "BLACK & WHITE"),
     ("grading", "COLOUR GRADING"),
     ("matte", "MATTE"),
     ("effects", "EFFECTS"),
@@ -157,6 +159,7 @@ SECTION_FIELDS = {
     "white_balance": ("temperature", "tint"),
     "colour": ("colour",),
     "hsl": ("hsl",),
+    "monochrome": ("monochrome",),
     "grading": ("grading",),
     "matte": ("matte",),
     "effects": ("vignette", "grain"),
@@ -646,11 +649,18 @@ class DevelopView(QWidget):
         self.clipping_action.setCheckable(True)
         self.clipping_action.setShortcut(QKeySequence(Qt.Key.Key_J))
         self.clipping_action.triggered.connect(lambda: self.toggle_clipping())
+        # V turns black and white on or off
+        self.monochrome_action = QAction("Black and White", self)
+        self.monochrome_action.setShortcut(QKeySequence(Qt.Key.Key_V))
+        self.monochrome_action.triggered.connect(
+            lambda: self.set_monochrome(not self.session.params.monochrome.enabled)
+        )
         for action in (
             self.crop_action,
             self.accept_action,
             self.overlay_action,
             self.clipping_action,
+            self.monochrome_action,
         ):
             action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             action.setProperty("group", "Develop")
@@ -841,6 +851,21 @@ class DevelopView(QWidget):
                 layout, name.capitalize(), *HSL, step=1, decimals=0, field=f"hsl.{name}"
             )
             for name in BAND_FIELDS
+        }
+
+        layout = self._begin(root, "monochrome", "BLACK & WHITE")
+        self.monochrome_on = QCheckBox("Black and white")
+        self.monochrome_on.setToolTip(
+            "Show the photo in greys, each colour as light as set below (V)"
+        )
+        self.monochrome_on.clicked.connect(self.set_monochrome)
+        layout.addWidget(self.monochrome_on)
+        # How light each colour turns out: Reds, Oranges, …
+        self.mix = {
+            name: self._slider(
+                layout, f"{name.capitalize()}s", *MIX, step=1, decimals=0, field=f"mix.{name}"
+            )
+            for name in BANDS
         }
 
         layout = self._begin(root, "grading", "COLOUR GRADING")
@@ -1283,6 +1308,8 @@ class DevelopView(QWidget):
             )
         if field.startswith("lens."):
             return params.with_changes(lens=replace(params.lens, **{field[5:]: value}))
+        if field.startswith("mix."):
+            return params.with_changes(monochrome=replace(params.monochrome, **{field[4:]: value}))
         if field.startswith("hsl."):
             band = self._chosen(self.band_group)
             changed = replace(getattr(params.hsl, band), **{field[4:]: value})
@@ -1312,6 +1339,7 @@ class DevelopView(QWidget):
         for name, slider in self.colour.items():
             slider.set_value(getattr(params.colour, name))
         self._show_mixers(params)
+        self._show_monochrome(params)
         self.matte_black.set_value(params.matte.black)
         self.matte_white.set_value(params.matte.white)
         self.matte_desaturation.set_value(params.matte.shadow_desaturation)
@@ -1479,6 +1507,28 @@ class DevelopView(QWidget):
         dialog = LensDialog(names, self.session.lens_name(), self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.chosen():
             self.session.choose_lens(dialog.chosen())
+
+    def set_monochrome(self, on):
+        """Black and white on or off, as one undoable change."""
+        params = self.session.params
+        self.session.commit(
+            params.with_changes(monochrome=replace(params.monochrome, enabled=bool(on)))
+        )
+
+    def _show_monochrome(self, params):
+        """The black and white section, and the colour controls it stands in for: off
+        while it is on, as there is no colour for them to act on."""
+        on = params.monochrome.enabled
+        self.monochrome_on.setChecked(on)
+        for name, slider in self.mix.items():
+            slider.set_value(getattr(params.monochrome, name))
+        why = "Off in black and white" if on else ""
+        for slider in (*self.colour.values(), *self.hsl.values()):
+            slider.setEnabled(not on)
+            slider.setToolTip(why)
+        for button in self.band_group.buttons():
+            button.setEnabled(not on)
+            button.setToolTip(why or button.property("choice").capitalize())
 
     def _show_mixers(self, params=None):
         """The sliders of the band and the range chosen, and blending and balance."""
