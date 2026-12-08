@@ -5,10 +5,11 @@ import os
 
 from conftest import TIMEOUT
 from fakes import FakeEncoder, install_model
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
+from lumina import REPOSITORY, __version__
 from lumina.core import embed, models
 from lumina.qt_models.search import SearchService
 from lumina.ui import develop_view, settings
@@ -271,3 +272,109 @@ def test_without_the_reports_there_is_no_desktop_section(qtbot):
     qtbot.addWidget(dialog)
 
     assert not hasattr(dialog, "island")
+
+
+class FakeAbout(QObject):
+    """The AboutService, answering only when told to."""
+
+    ready = Signal(list, list)
+
+    def __init__(self):
+        super().__init__()
+        self.requests = 0
+
+    def request(self):
+        self.requests += 1
+
+
+COMPONENTS = [("Lumina", __version__), ("Python", "3.14.1"), ("exiftool", "not found")]
+PATHS = [("Library", "/data/library.sqlite3"), ("Models", "/data/models")]
+
+
+def test_about_is_the_last_tab_and_shows_the_version(qtbot):
+    dialog = SettingsDialog(about=FakeAbout())
+    qtbot.addWidget(dialog)
+
+    assert dialog.tabs.tabText(dialog.tabs.count() - 1) == "About"
+    assert __version__ in dialog.about_version.text()
+
+
+def test_about_is_last_when_the_window_opens_it(qtbot, service, monkeypatch):
+    opened = []
+    monkeypatch.setattr(dialogs.SettingsDialog, "exec", lambda dialog: opened.append(dialog))
+    window = MainWindow(service)
+    qtbot.addWidget(window)
+
+    window.preferences_action.trigger()
+
+    tabs = opened[0].tabs
+    assert tabs.tabText(tabs.count() - 1) == "About"
+    assert opened[0].about is not None
+
+
+def test_the_details_wait_then_show(qtbot):
+    about = FakeAbout()
+    dialog = SettingsDialog(about=about)
+    qtbot.addWidget(dialog)
+
+    assert about.requests == 1
+    assert dialog.about_values["Versions"].text() == "…"
+    assert dialog.about_values["Settings"].text() == settings.file_name()
+
+    about.ready.emit(COMPONENTS, PATHS)
+
+    assert "Versions" not in dialog.about_values
+    assert dialog.about_values["Python"].text() == "3.14.1"
+    assert dialog.about_values["exiftool"].text() == "not found"
+    assert dialog.about_values["Library"].text() == "/data/library.sqlite3"
+    assert dialog.about_values["Settings"].text() == settings.file_name()
+
+
+def test_copy_details_puts_every_detail_on_the_clipboard(qtbot):
+    about = FakeAbout()
+    dialog = SettingsDialog(about=about)
+    qtbot.addWidget(dialog)
+    about.ready.emit(COMPONENTS, PATHS)
+
+    qtbot.mouseClick(dialog.copy_details_button, Qt.MouseButton.LeftButton)
+
+    lines = QApplication.clipboard().text().splitlines()
+    assert lines[0] == f"Lumina: {__version__}"
+    assert "Python: 3.14.1" in lines
+    assert "exiftool: not found" in lines
+    assert "Library: /data/library.sqlite3" in lines
+    assert f"Settings: {settings.file_name()}" in lines
+
+
+def test_without_the_service_it_copies_the_version(qtbot):
+    dialog = SettingsDialog()
+    qtbot.addWidget(dialog)
+
+    assert dialog.tabs.tabText(dialog.tabs.count() - 1) == "About"
+    dialog.copy_details()
+    assert QApplication.clipboard().text() == f"Lumina: {__version__}\n"
+
+
+def test_the_links_open_in_the_browser(qtbot, monkeypatch):
+    opened = []
+    monkeypatch.setattr(dialogs.QDesktopServices, "openUrl", lambda url: opened.append(url))
+    dialog = SettingsDialog()
+    qtbot.addWidget(dialog)
+    buttons = {b.text(): b for b in dialog.findChildren(QPushButton)}
+
+    qtbot.mouseClick(buttons["Repository"], Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(buttons["Report an Issue"], Qt.MouseButton.LeftButton)
+
+    assert [url.toString() for url in opened] == [REPOSITORY, REPOSITORY + "/issues"]
+
+
+def test_details_after_closing_are_ignored(qtbot):
+    about = FakeAbout()
+    dialog = SettingsDialog(about=about)
+    qtbot.addWidget(dialog)
+
+    dialog.done(0)
+    # Disconnected: nothing reaches the closed window
+    about.ready.emit(COMPONENTS, PATHS)
+
+    assert "Python" not in dialog.about_values

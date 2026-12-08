@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from lumina.core.dbtypes import PICKED, REJECTED, UNFLAGGED
 from lumina.integration import style
+from lumina.qt_models.about import AboutService
 from lumina.qt_models.develop import DevelopSession
 from lumina.qt_models.library_model import (
     COPIES_ROLE,
@@ -1109,11 +1110,20 @@ class MainWindow(QMainWindow):
         self.search_field.draw_icons()
 
     def open_settings(self):
+        about = AboutService(
+            self.service.path, self.search.model_root if self.search else None, self
+        )
         dialog = SettingsDialog(
-            self.search, self.service, self, backups=self.backups, reports=self.reports
+            self.search,
+            self.service,
+            self,
+            backups=self.backups,
+            reports=self.reports,
+            about=about,
         )
         dialog.exec()
         dialog.deleteLater()
+        about.deleteLater()
         self.develop.arrange()
 
     def show_shortcuts(self):

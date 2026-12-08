@@ -10,6 +10,11 @@ def _settings():
     return QSettings(APP_ID, APP_ID)
 
 
+def file_name():
+    """Where the settings are kept."""
+    return _settings().fileName()
+
+
 def last_folder():
     """The folder last added, to start the folder chooser in."""
     value = _settings().value("library/last_folder")
