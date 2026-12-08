@@ -4,7 +4,7 @@
 # the command, module, desktop entry and icon are still `lumina`
 pkgname=lumina-photolibrary
 _name=lumina
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
 pkgdesc="Local desktop photo library with semantic search and a non-destructive editor"
 arch=('any')
