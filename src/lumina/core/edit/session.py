@@ -21,12 +21,16 @@ from lumina.core.edit import params as edit_params
 from lumina.core.edit.source import EditSource, fitted
 
 PROXY, SCREEN, REGION = "proxy", "screen", "region"
+# A small render of the open photo with a style on it, for choosing one by eye (#163)
+SMALL = "small"
 
 _open = None
 _screen = {}
 # The photo made smaller for a zoom under 100 %, and what dehaze measured of it
 _zoomed = {}
 _haze = {}
+# The proxy made small, for SMALL renders
+_small = {}
 
 
 @dataclass(frozen=True)
@@ -237,6 +241,22 @@ def render(path, params_json, kind=PROXY, screen_side=2560, warn=False):
     )
 
 
+def render_small(path, params_json, side):
+    """The photo open here rendered with the edit, fitted in `side` pixels, from the proxy,
+    with no histogram; None when it is not the photo open (it was closed meanwhile), which
+    is then not decoded again for this."""
+    if _open is None or _open.path != path:
+        return None
+    source = _open
+    key = (source.path, side)
+    if key not in _small:
+        _small.clear()
+        _small[key] = fitted(source.proxy, edit_params.Params(), side)
+    edit = edit_params.from_json(params_json)
+    pixels = pipeline.render(_small[key], edit, full=source.size(), camera=source.camera)
+    return Rendered(pixels.shape[1], pixels.shape[0], pixels.tobytes(), None, SMALL)
+
+
 def render_region(path, params_json, zoom, centre, view, warn=False):
     """The part of the photo in a view: `view` (width, height) device pixels, at `zoom`
     (device pixels a pixel of the photo at full size; 1 is 100 %), with `centre` (fractions
@@ -338,3 +358,4 @@ def close():
     _screen.clear()
     _zoomed.clear()
     _haze.clear()
+    _small.clear()

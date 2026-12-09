@@ -1478,3 +1478,56 @@ def test_a_preset_named_as_a_style_is_kept_apart(qtbot, window, monkeypatch):
     combo.activated.emit(texts.index("  Faded"))
     assert window.session.params.exposure == 1.5 and window.session.params.matte.black == 0.15
     settled(qtbot, window)
+
+
+# A style's amount and previews (#163)
+
+
+def test_the_amount_slider_follows_the_style_and_greys_out_after_another_change(qtbot, window):
+    open_editor(qtbot, window)
+    amount = window.develop.style_amount
+    assert not amount.isEnabled()
+    combo = window.develop.presets
+    combo.activated.emit(combo_item(combo, "  Faded"))
+    full = window.session.params
+    assert amount.isEnabled() and amount.value() == 100
+
+    amount.slider.setSliderDown(True)
+    amount.slider.setValue(40)
+    amount.slider.setSliderDown(False)
+
+    assert window.session.params.matte.black == pytest.approx(full.matte.black * 0.4)
+    assert amount.value() == 40
+    window.develop.exposure.committed.emit(1.0)
+    assert not amount.isEnabled() and amount.value() == 100
+    settled(qtbot, window)
+
+
+def test_the_styles_are_shown_on_the_photo_and_a_click_applies_one(qtbot, window):
+    open_editor(qtbot, window)
+    grid = window.develop.style_grid
+    assert grid.count() == len(window.session.styles())
+    qtbot.waitUntil(
+        lambda: all(grid.item(row).data(develop_view._PREVIEW_ROLE) for row in range(grid.count())),
+        timeout=TIMEOUT,
+    )
+
+    grid.hovered.emit("Sepia")
+    grid.hovered.emit(None)
+    assert window.session.params == Params() and not window.session.can_undo()
+    grid.itemClicked.emit(grid.item_of("Sepia"))
+
+    assert window.session.params.monochrome.enabled
+    assert window.develop.style_amount.isEnabled()
+    settled(qtbot, window)
+
+
+def test_no_previews_are_rendered_while_the_presets_are_folded(qtbot, window):
+    develop = window.develop
+    develop._sections["presets"].set_collapsed(True)
+    open_editor(qtbot, window)
+
+    assert not window.session._previews_wanted
+    develop._sections["presets"].set_collapsed(False)
+    assert window.session._previews_wanted
+    settled(qtbot, window)
