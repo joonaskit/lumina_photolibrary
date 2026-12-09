@@ -1426,36 +1426,47 @@ def combo_item(combo, text):
     return index
 
 
-def test_the_styles_are_listed_before_the_presets_under_headings(qtbot, window, monkeypatch):
+def test_the_styles_are_in_the_grid_and_the_presets_alone_in_the_combo(qtbot, window, monkeypatch):
     open_editor(qtbot, window)
+    combo = window.develop.presets
+    assert combo.count() == 1 and not combo.isEnabled()
     window.session.commit(Params(exposure=0.5))
     save_preset_as(monkeypatch, window, "Mine", ["exposure"])
-    qtbot.waitUntil(lambda: window.develop.presets.findText("  Mine") >= 0, timeout=TIMEOUT)
-    combo = window.develop.presets
-    model = combo.model()
+    qtbot.waitUntil(lambda: combo.findText("Mine") >= 0, timeout=TIMEOUT)
 
-    styles_at = combo_item(combo, "Styles")
-    presets_at = combo_item(combo, "Your presets")
-    style_at = combo_item(combo, "  B&W neutral")
-    assert styles_at < style_at < presets_at < combo_item(combo, "  Mine")
-    assert not model.item(styles_at).isEnabled() and not model.item(presets_at).isEnabled()
-    assert "Black and white" in combo.itemData(style_at, Qt.ItemDataRole.ToolTipRole)
+    assert [combo.itemText(i) for i in range(1, combo.count())] == ["Mine"]
+    assert combo.isEnabled()
+    grid = window.develop.style_grid
+    names = [grid.item(row).text() for row in range(grid.count())]
+    assert names == [name for name, _description in window.session.styles()]
+    assert "Black and white" in grid.item_of("B&W neutral").toolTip()
     settled(qtbot, window)
 
 
 def test_choosing_a_style_applies_it_as_one_change(qtbot, window):
     open_editor(qtbot, window)
     window.session.commit(Params(exposure=0.5))
-    combo = window.develop.presets
+    grid = window.develop.style_grid
 
-    combo.activated.emit(combo_item(combo, "  B&W high contrast"))
+    grid.itemClicked.emit(grid.item_of("B&W high contrast"))
 
     params = window.session.params
     assert params.exposure == 0.5 and params.monochrome.enabled
     assert params.basic.contrast == 35
-    assert combo.currentIndex() == 0
     window.undo_action.trigger()
     assert window.session.params == Params(exposure=0.5)
+    settled(qtbot, window)
+
+
+def test_a_style_can_be_chosen_with_the_keyboard(qtbot, window):
+    open_editor(qtbot, window)
+    grid = window.develop.style_grid
+    grid.setCurrentItem(grid.item_of("Sepia"))
+
+    qtbot.keyClick(grid, Qt.Key.Key_Return)
+
+    assert window.session.params.monochrome.enabled
+    assert window.session.style_link() == ("Sepia", 1.0)
     settled(qtbot, window)
 
 
@@ -1464,18 +1475,13 @@ def test_a_preset_named_as_a_style_is_kept_apart(qtbot, window, monkeypatch):
     window.session.commit(Params(exposure=1.5))
     save_preset_as(monkeypatch, window, "Faded", ["exposure"])
     combo = window.develop.presets
-    # Listed twice: the style, then the preset
-    qtbot.waitUntil(
-        lambda: [combo.itemText(i) for i in range(combo.count())].count("  Faded") == 2,
-        timeout=TIMEOUT,
-    )
+    qtbot.waitUntil(lambda: combo.findText("Faded") >= 0, timeout=TIMEOUT)
     window.session.commit(Params())
-    texts = [combo.itemText(i) for i in range(combo.count())]
-    preset_at = len(texts) - 1 - texts[::-1].index("  Faded")
 
-    combo.activated.emit(preset_at)
+    combo.activated.emit(combo_item(combo, "Faded"))
     assert window.session.params == Params(exposure=1.5)
-    combo.activated.emit(texts.index("  Faded"))
+    grid = window.develop.style_grid
+    grid.itemClicked.emit(grid.item_of("Faded"))
     assert window.session.params.exposure == 1.5 and window.session.params.matte.black == 0.15
     settled(qtbot, window)
 
@@ -1487,8 +1493,8 @@ def test_the_amount_slider_follows_the_style_and_greys_out_after_another_change(
     open_editor(qtbot, window)
     amount = window.develop.style_amount
     assert not amount.isEnabled()
-    combo = window.develop.presets
-    combo.activated.emit(combo_item(combo, "  Faded"))
+    grid = window.develop.style_grid
+    grid.itemClicked.emit(grid.item_of("Faded"))
     full = window.session.params
     assert amount.isEnabled() and amount.value() == 100
 

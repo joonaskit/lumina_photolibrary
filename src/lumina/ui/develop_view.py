@@ -264,6 +264,8 @@ class _StyleGrid(QListWidget):
     panel scrolls, not this). Hovering one shows it on the photo; a click applies it."""
 
     hovered = Signal(object)
+    # A style is chosen, by a click or Enter or Space on the one with the focus: its name
+    chosen = Signal(str)
     COLUMNS = 3
 
     def __init__(self, parent=None):
@@ -277,6 +279,7 @@ class _StyleGrid(QListWidget):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setMouseTracking(True)
+        self.itemClicked.connect(self._choose)
         self.itemEntered.connect(
             lambda item: self.hovered.emit(item.data(Qt.ItemDataRole.UserRole))
         )
@@ -291,6 +294,16 @@ class _StyleGrid(QListWidget):
             ),
             None,
         )
+
+    def _choose(self, item):
+        if item is not None:
+            self.chosen.emit(item.data(Qt.ItemDataRole.UserRole))
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self._choose(self.currentItem())
+            return
+        super().keyPressEvent(event)
 
     def leaveEvent(self, event):
         self.hovered.emit(None)
@@ -1225,18 +1238,7 @@ class DevelopView(QWidget):
         layout.addLayout(row)
 
         layout = self._begin(root, "presets", "PRESETS")
-        self.presets = QComboBox()
-        self.presets.activated.connect(self._on_preset_chosen)
-        layout.addWidget(self.presets)
-        # How much of the style last applied, while no other change has been made (#163)
-        self.style_amount = ValueSlider("Amount", 0, 100, 100, step=1, decimals=0, unit=" %")
-        self.style_amount.moved.connect(
-            lambda value: self.session.preview_style_amount(value / 100)
-        )
-        self.style_amount.committed.connect(
-            lambda value: self.session.set_style_amount(value / 100)
-        )
-        layout.addWidget(self.style_amount)
+        # The built-in styles on the photo (#163)
         self.style_grid = _StyleGrid()
         for name, description in self.session.styles():
             item = QListWidgetItem(name)
@@ -1245,11 +1247,22 @@ class DevelopView(QWidget):
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
             self.style_grid.addItem(item)
         self.style_grid.hovered.connect(self.session.hover_style)
-        self.style_grid.itemClicked.connect(
-            lambda item: self.session.apply_style(item.data(Qt.ItemDataRole.UserRole))
-        )
+        self.style_grid.chosen.connect(self.session.apply_style)
         style.follow_density(self.style_grid, self.style_grid.fit)
         layout.addWidget(self.style_grid)
+        # How much of the style last applied, while no other change has been made
+        self.style_amount = ValueSlider("Amount", 0, 100, 100, step=1, decimals=0, unit=" %")
+        self.style_amount.moved.connect(
+            lambda value: self.session.preview_style_amount(value / 100)
+        )
+        self.style_amount.committed.connect(
+            lambda value: self.session.set_style_amount(value / 100)
+        )
+        layout.addWidget(self.style_amount)
+        # The user's presets
+        self.presets = QComboBox()
+        self.presets.activated.connect(self._on_preset_chosen)
+        layout.addWidget(self.presets)
         row = QHBoxLayout()
         save = QPushButton("Save Preset…")
         save.clicked.connect(self.save_preset)
@@ -1866,21 +1879,16 @@ class DevelopView(QWidget):
     # Presets
 
     def _refresh_presets(self):
-        """The combo: the built-in styles under a heading, then the user's presets under
-        theirs. An item's data is (kind, name), kind "style" or "preset"."""
+        """The combo: the user's presets, by name. The built-in styles are in the grid."""
         names = self.session.presets()
         combo = self.presets
         combo.blockSignals(True)
         combo.clear()
-        combo.addItem("Apply a style or preset…", None)
-        self._heading("Styles")
-        for name, description in self.session.styles():
-            combo.addItem(f"  {name}", ("style", name))
-            combo.setItemData(combo.count() - 1, description, Qt.ItemDataRole.ToolTipRole)
-        self._heading("Your presets" if names else "Your presets: none yet")
+        combo.addItem("Apply a preset…" if names else "No presets yet", None)
         for name in names:
-            combo.addItem(f"  {name}", ("preset", name))
+            combo.addItem(name, name)
         combo.setCurrentIndex(0)
+        combo.setEnabled(bool(names))
         combo.blockSignals(False)
         self.delete_preset_button.setEnabled(bool(names))
 
@@ -1903,20 +1911,10 @@ class DevelopView(QWidget):
         hidden = "presets" in settings.hidden_sections()
         self.session.set_previews_wanted(not section.collapsed and not hidden)
 
-    def _heading(self, text):
-        """A heading in the presets' combo: shown, not chosen."""
-        self.presets.addItem(text, None)
-        item = self.presets.model().item(self.presets.count() - 1)
-        item.setEnabled(False)
-
     def _on_preset_chosen(self, index):
-        chosen = self.presets.itemData(index)
-        if chosen:
-            kind, name = chosen
-            if kind == "style":
-                self.session.apply_style(name)
-            else:
-                self.session.apply_preset(name)
+        name = self.presets.itemData(index)
+        if name:
+            self.session.apply_preset(name)
         self.presets.setCurrentIndex(0)
 
     # History and snapshots (#83)
