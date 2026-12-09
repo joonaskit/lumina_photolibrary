@@ -13,6 +13,14 @@ point dropped, undo), not on every move. Undo and redo are a stack of committed
 parameter states. An edit back at no change at all is removed from the library:
 the photo is its original again.
 
+A built-in style is applied as one change, and stays linked to the session until any
+other change (#163): its amount can then be set, blended from the look before it
+(`core/edit/styles.blend`), and each commit of the amount takes the place of the style's
+step, so a drag back and forth is one step to undo. Small renders of each style on the
+photo (`set_previews_wanted`) run on the Develop lane at low priority, so they never
+hold up a render of the edit; hovering a style shows it on the photo without changing
+the edit.
+
 An export is a job of the ExportService (qt_models/exporting.py): it shows in the status
 bar with Cancel, and is finished after a restart. It is rendered from the decode the
 Develop process holds, not decoded again.
@@ -20,10 +28,11 @@ Develop process holds, not decoded again.
 
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import replace
 
 import numpy as np
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage
 
 from lumina.core import colour_checker as _colour_checker
@@ -48,6 +57,10 @@ PROFILE_FOLDERS = _dcp.default_folders
 # Where each band sits on the hue circle, in degrees: for showing its colour
 BAND_HUES = dict(zip(_params.BANDS, _hsl.CENTRES, strict=True))
 PROXY, SCREEN, REGION = _session.PROXY, _session.SCREEN, _session.REGION
+# The longer side of a style's preview, in pixels, and how long the edit must stay the same
+# before they are rendered again
+PREVIEW_SIDE = 160
+_PREVIEW_DELAY_MS = 300
 
 
 def curve_values(points, count):
@@ -102,6 +115,11 @@ class DevelopSession(QObject):
     exported = Signal(str, object)
     # An export found its destination taken at the last moment: the destination
     export_exists = Signal(str)
+    # The style the edit is linked to and its amount (0 to 1), as (name, amount); None
+    # once another change has ended the link
+    style_linked = Signal(object)
+    # A style's preview on the open photo: its name and the QImage
+    style_preview_ready = Signal(str, object)
 
     def __init__(self, service, parent=None, exporter=None):
         """`service` is the LibraryService; `exporter` the ExportService the photo is
@@ -150,6 +168,21 @@ class DevelopSession(QObject):
         self._moving = False
         # What the render in flight is of
         self._running = None
+        # The style the edit is linked to, while no other change has been made: a _Link
+        self._style = None
+        self._styling = False
+        # While a style is hovered: the edit with it, shown instead of the edit
+        self._hover = None
+        # Previews of the styles: whether they are wanted, what they were last asked for
+        # (the photo and the edit without its look), and the renders not yet back
+        self._previews_wanted = False
+        self._preview_key = None
+        self._preview_futures = []
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(_PREVIEW_DELAY_MS)
+        self._preview_timer.timeout.connect(self._render_previews)
+        self.params_changed.connect(lambda _params: self._schedule_previews())
 
     # Opening and closing
 
@@ -158,6 +191,8 @@ class DevelopSession(QObject):
         virtual copy `copy`."""
         self.close()
         self.photo_id, self.path, self.copy = photo_id, path, copy
+        self._end_style()
+        self._hover = None
         self.exporter.opened_in_develop(path)
         self.size = None
         self._moving = False
@@ -198,6 +233,9 @@ class DevelopSession(QObject):
         self._busy, self._waiting, self._running = False, None, None
         self._moving = False
         self._crop_view = False
+        self._end_style()
+        self._hover = None
+        self._cancel_previews()
         if self._before:
             self._before = False
             self.before_changed.emit(False)
@@ -245,6 +283,7 @@ class DevelopSession(QObject):
         self.lens_changed.emit()
         self.opened.emit(*self.size)
         self.request(SCREEN)
+        self._schedule_previews()
 
     def _on_failed(self, token, error):
         if token != self._token:
@@ -258,7 +297,9 @@ class DevelopSession(QObject):
         """A control is moving: show `params`, rendered small, without saving or undo."""
         if not self.is_open():
             return
-        same_look = self._shown(params) == self._shown(self.params)
+        self._changing()
+        same_look = self._shown(params) == self._shown(self.params) and self._hover is None
+        self._hover = None
         self.params = params
         self.params_changed.emit(params)
         if not same_look:
@@ -344,7 +385,9 @@ class DevelopSession(QObject):
             return _params.Params()
 
     def _set(self, params):
-        same_look = self._shown(params) == self._shown(self.params)
+        self._changing()
+        same_look = self._shown(params) == self._shown(self.params) and self._hover is None
+        self._hover = None
         self._moving = False
         self.params = params
         self.params_changed.emit(params)
@@ -722,11 +765,142 @@ class DevelopSession(QObject):
         return [(style.name, style.description) for style in _styles.STYLES]
 
     def apply_style(self, name):
-        """Put the built-in style `name` over the edit's look, as one change."""
+        """Put the built-in style `name` over the edit's look, as one change. The edit is
+        linked to it until another change: `set_style_amount` can then blend it in."""
         style = _styles.style(name)
         if style is None or not self.is_open():
             return
-        self.commit(_params.apply_preset(self.params, style.document()))
+        before = self.params
+        after = _params.apply_preset(before, style.document())
+        steps = len(self._undo)
+        with self._as_style():
+            self.commit(after)
+        self._style = _Link(name, before, after, 1.0, len(self._undo) > steps)
+        self.style_linked.emit((name, 1.0))
+
+    def style_link(self):
+        """(name, amount) of the style the edit is linked to, or None."""
+        return None if self._style is None else (self._style.name, self._style.amount)
+
+    def preview_style_amount(self, amount):
+        """The amount slider moves: show the linked style at `amount` (0 to 1), without
+        saving or undo."""
+        link = self._style
+        if link is None or not self.is_open():
+            return
+        with self._as_style():
+            self.preview(_styles.blend(link.before, link.after, amount))
+
+    def set_style_amount(self, amount):
+        """The amount slider is let go: the linked style at `amount`, saved, in the place
+        of the style's step, so that it stays one step to undo."""
+        link = self._style
+        if link is None or not self.is_open():
+            return
+        params = _styles.blend(link.before, link.after, amount)
+        with self._as_style():
+            if link.stepped:
+                self._set(params)
+                # Back where it was before the style: no step at all
+                if params == self._undo[-1]:
+                    self._undo.pop()
+                    link.stepped = False
+                self.history_changed.emit()
+            else:
+                steps = len(self._undo)
+                self.commit(params)
+                link.stepped = len(self._undo) > steps
+        link.amount = amount
+        self.style_linked.emit((link.name, amount))
+
+    @contextmanager
+    def _as_style(self):
+        # Changes made in this are the linked style's own: they keep the link
+        self._styling = True
+        try:
+            yield
+        finally:
+            self._styling = False
+
+    def _changing(self):
+        # A change that is not the linked style's own ends the link
+        if not self._styling:
+            self._end_style()
+
+    def _end_style(self):
+        if self._style is not None:
+            self._style = None
+            self.style_linked.emit(None)
+
+    def hover_style(self, name):
+        """Show the edit with the style `name` on it, or the edit again (None): only what
+        is shown, saving nothing and adding no step."""
+        hover = None
+        style = _styles.style(name) if name else None
+        if style is not None and self.is_open():
+            hover = _params.apply_preset(self.params, style.document())
+        if hover != self._hover:
+            self._hover = hover
+            self.request(SCREEN)
+
+    # Previews of the styles
+
+    def set_previews_wanted(self, on):
+        """Render the styles' previews, and again when the edit changes (`on`), or stop."""
+        self._previews_wanted = on
+        if on:
+            self._schedule_previews()
+        else:
+            self._cancel_previews()
+
+    def _schedule_previews(self):
+        if self._previews_wanted and self.is_open() and self.size is not None:
+            self._preview_timer.start()
+
+    def _cancel_previews(self):
+        self._preview_timer.stop()
+        for future in self._preview_futures:
+            future.cancel()
+        self._preview_futures = []
+        self._preview_key = None
+
+    def _render_previews(self):
+        if not (self._previews_wanted and self.is_open() and self.size is not None):
+            return
+        # A style replaces the whole look, so only the rest of the edit changes them
+        base = _params.apply_preset(self.params, _params.preset(_params.Params(), _styles.LOOK))
+        key = (self.path, self.copy, base.to_json())
+        if key == self._preview_key:
+            return
+        self._cancel_previews()
+        self._preview_key = key
+        for style in _styles.STYLES:
+            look = _params.apply_preset(base, style.document())
+            self._preview_futures.append(
+                workers.submit(
+                    _session.render_small,
+                    self.path,
+                    look.to_json(),
+                    PREVIEW_SIDE,
+                    on_done=lambda rendered, name=style.name: self._on_preview(key, name, rendered),
+                    on_error=lambda _error: None,
+                    owner=self,
+                    lane=workers.DEVELOP,
+                    priority=workers.LATER,
+                )
+            )
+
+    def _on_preview(self, key, name, rendered):
+        if rendered is None or key != self._preview_key:
+            return
+        image = QImage(
+            rendered.data,
+            rendered.width,
+            rendered.height,
+            3 * rendered.width,
+            QImage.Format.Format_RGB888,
+        ).copy()
+        self.style_preview_ready.emit(name, image)
 
     def settings_document(self, sections):
         """The `sections` of the edit as it is now, to put over other photos."""
@@ -768,8 +942,10 @@ class DevelopSession(QObject):
         return REGION in (self._running, self._waiting[1] if self._waiting else None)
 
     def _look(self):
-        # What a render shows: the parameters, and whether the warning is over them
-        return (self._shown(self.params).to_json(), self._clipping)
+        # What a render shows: the parameters (a hovered style's, while there is one), and
+        # whether the warning is over them
+        params = self._hover if self._hover is not None else self.params
+        return (self._shown(params).to_json(), self._clipping)
 
     def _enqueue(self, job):
         before = self.region_loading()
@@ -843,3 +1019,12 @@ class DevelopSession(QObject):
             self.exported.emit(destination, None)
         else:
             self.exported.emit(destination, failure or status.message)
+
+
+class _Link:
+    """The style an edit is linked to: its name, the edit before and after it, the amount
+    it is at, and whether its step is in the undo stack (none when it changed nothing)."""
+
+    def __init__(self, name, before, after, amount, stepped):
+        self.name, self.before, self.after = name, before, after
+        self.amount, self.stepped = amount, stepped

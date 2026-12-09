@@ -8,15 +8,17 @@ and edges; dragging inside it moves it.
 
 from dataclasses import replace
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
     QColor,
+    QIcon,
     QKeySequence,
     QPainter,
     QPainterPath,
     QPalette,
     QPen,
+    QPixmap,
 )
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -251,6 +253,106 @@ class _Section(QWidget):
         self._show_header()
         if changed:
             self.toggled.emit(collapsed)
+
+
+# Set on a style's item in the grid once its preview has come
+_PREVIEW_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
+class _StyleGrid(QListWidget):
+    """The built-in styles as small renders of the photo, three to a row, all shown (the
+    panel scrolls, not this). Hovering one shows it on the photo; a click applies it."""
+
+    hovered = Signal(object)
+    # A style is chosen, by a click or Enter or Space on the one with the focus: its name
+    chosen = Signal(str)
+    COLUMNS = 3
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setViewMode(QListWidget.ViewMode.IconMode)
+        self.setMovement(QListWidget.Movement.Static)
+        self.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.setWordWrap(True)
+        self.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setMouseTracking(True)
+        self.itemClicked.connect(self._choose)
+        self.itemEntered.connect(
+            lambda item: self.hovered.emit(item.data(Qt.ItemDataRole.UserRole))
+        )
+        self._width = 0
+
+    def item_of(self, name):
+        return next(
+            (
+                self.item(row)
+                for row in range(self.count())
+                if self.item(row).data(Qt.ItemDataRole.UserRole) == name
+            ),
+            None,
+        )
+
+    def _choose(self, item):
+        if item is not None:
+            self.chosen.emit(item.data(Qt.ItemDataRole.UserRole))
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self._choose(self.currentItem())
+            return
+        super().keyPressEvent(event)
+
+    def leaveEvent(self, event):
+        self.hovered.emit(None)
+        super().leaveEvent(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.width() != self._width:
+            self._width = self.width()
+            self.fit()
+
+    def fit(self):
+        """Cells a third of the width, and as tall as all their rows. The previews are
+        fitted in 4:3, between a landscape and a portrait photo's shape."""
+        cell = max(1, (self.viewport().width() - 1) // self.COLUMNS)
+        width = max(1, cell - style.px(6))
+        icon = QSize(width, max(1, round(width * 3 / 4)))
+        self.setIconSize(icon)
+        # Until its preview comes, each has an empty one, so the names stay where they are
+        blank = QPixmap(icon)
+        blank.fill(Qt.GlobalColor.transparent)
+        for row in range(self.count()):
+            item = self.item(row)
+            if item.data(_PREVIEW_ROLE) is None:
+                item.setIcon(QIcon(blank))
+        # Room for the longest name, as it wraps
+        metrics = self.fontMetrics()
+        text = max(
+            (
+                metrics.boundingRect(
+                    0, 0, cell - style.px(4), 10_000, Qt.TextFlag.TextWordWrap, item.text()
+                ).height()
+                for item in map(self.item, range(self.count()))
+            ),
+            default=metrics.height(),
+        )
+        height = icon.height() + text + style.px(10)
+        self.setGridSize(QSize(cell, height))
+        # Each the whole cell, so a short name's preview is centred as a long one's is
+        for row in range(self.count()):
+            self.item(row).setSizeHint(QSize(cell, height))
+        rows = -(-self.count() // self.COLUMNS)
+        self.setFixedHeight(rows * height + 2 * self.frameWidth())
+
+    def set_preview(self, name, image):
+        item = self.item_of(name)
+        if item is not None:
+            item.setData(_PREVIEW_ROLE, True)
+            item.setIcon(QIcon(QPixmap.fromImage(image)))
 
 
 class _Segment(QToolButton):
@@ -694,7 +796,12 @@ class DevelopView(QWidget):
         self.image.zoom_changed.connect(self._schedule_region)
         session.failed.connect(self._on_failed)
         session.service.presets_changed.connect(self._refresh_presets)
+        session.style_linked.connect(self._show_style_link)
+        session.style_preview_ready.connect(self.style_grid.set_preview)
+        self._sections["presets"].toggled.connect(lambda _collapsed: self._want_previews())
         self._refresh_presets()
+        self._show_style_link(session.style_link())
+        self._want_previews()
         self._show_params(session.params)
         self._show_history()
         self._show_snapshots()
@@ -1131,6 +1238,28 @@ class DevelopView(QWidget):
         layout.addLayout(row)
 
         layout = self._begin(root, "presets", "PRESETS")
+        # The built-in styles on the photo (#163)
+        self.style_grid = _StyleGrid()
+        for name, description in self.session.styles():
+            item = QListWidgetItem(name)
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            item.setToolTip(description)
+            item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+            self.style_grid.addItem(item)
+        self.style_grid.hovered.connect(self.session.hover_style)
+        self.style_grid.chosen.connect(self.session.apply_style)
+        style.follow_density(self.style_grid, self.style_grid.fit)
+        layout.addWidget(self.style_grid)
+        # How much of the style last applied, while no other change has been made
+        self.style_amount = ValueSlider("Amount", 0, 100, 100, step=1, decimals=0, unit=" %")
+        self.style_amount.moved.connect(
+            lambda value: self.session.preview_style_amount(value / 100)
+        )
+        self.style_amount.committed.connect(
+            lambda value: self.session.set_style_amount(value / 100)
+        )
+        layout.addWidget(self.style_amount)
+        # The user's presets
         self.presets = QComboBox()
         self.presets.activated.connect(self._on_preset_chosen)
         layout.addWidget(self.presets)
@@ -1241,6 +1370,7 @@ class DevelopView(QWidget):
             section.blockSignals(True)
             section.set_collapsed(name in collapsed)
             section.blockSignals(False)
+        self._want_previews()
 
     def _segments(self, layout, choices, slot, colours=None):
         """A row of buttons, one chosen at a time: (name, label) each, marked with
@@ -1749,38 +1879,42 @@ class DevelopView(QWidget):
     # Presets
 
     def _refresh_presets(self):
-        """The combo: the built-in styles under a heading, then the user's presets under
-        theirs. An item's data is (kind, name), kind "style" or "preset"."""
+        """The combo: the user's presets, by name. The built-in styles are in the grid."""
         names = self.session.presets()
         combo = self.presets
         combo.blockSignals(True)
         combo.clear()
-        combo.addItem("Apply a style or preset…", None)
-        self._heading("Styles")
-        for name, description in self.session.styles():
-            combo.addItem(f"  {name}", ("style", name))
-            combo.setItemData(combo.count() - 1, description, Qt.ItemDataRole.ToolTipRole)
-        self._heading("Your presets" if names else "Your presets: none yet")
+        combo.addItem("Apply a preset…" if names else "No presets yet", None)
         for name in names:
-            combo.addItem(f"  {name}", ("preset", name))
+            combo.addItem(name, name)
         combo.setCurrentIndex(0)
+        combo.setEnabled(bool(names))
         combo.blockSignals(False)
         self.delete_preset_button.setEnabled(bool(names))
 
-    def _heading(self, text):
-        """A heading in the presets' combo: shown, not chosen."""
-        self.presets.addItem(text, None)
-        item = self.presets.model().item(self.presets.count() - 1)
-        item.setEnabled(False)
+    def _show_style_link(self, link):
+        """The amount slider: at the linked style's amount, or greyed out at 100 % while
+        no style is linked."""
+        slider = self.style_amount
+        slider.setEnabled(link is not None)
+        if link is None:
+            slider.set_value(100)
+            slider.setToolTip("Apply a style to set how much of it there is")
+        else:
+            name, amount = link
+            slider.set_value(round(amount * 100))
+            slider.setToolTip(f"How much of “{name}”, from the edit before it to all of it")
+
+    def _want_previews(self):
+        """The styles' previews are rendered while the Presets section shows them."""
+        section = self._sections["presets"]
+        hidden = "presets" in settings.hidden_sections()
+        self.session.set_previews_wanted(not section.collapsed and not hidden)
 
     def _on_preset_chosen(self, index):
-        chosen = self.presets.itemData(index)
-        if chosen:
-            kind, name = chosen
-            if kind == "style":
-                self.session.apply_style(name)
-            else:
-                self.session.apply_preset(name)
+        name = self.presets.itemData(index)
+        if name:
+            self.session.apply_preset(name)
         self.presets.setCurrentIndex(0)
 
     # History and snapshots (#83)

@@ -3,9 +3,12 @@ import json
 import numpy as np
 import pytest
 from conftest import TIMEOUT
+from PySide6.QtGui import QImage
 
+from lumina.core.edit import session as _session
+from lumina.core.edit import styles
 from lumina.core.edit.export_options import ExportOptions
-from lumina.core.edit.params import Matte, Params
+from lumina.core.edit.params import Basic, Matte, Params
 from lumina.qt_models import develop
 from lumina.qt_models.develop import DevelopSession
 
@@ -354,3 +357,103 @@ def test_a_snapshot_round_trips_through_the_library_and_a_restart(
     with qtbot.waitSignal(session.snapshots_changed, timeout=TIMEOUT):
         session.delete_snapshot(snapshot)
     assert session.snapshots() == []
+
+
+# A style's amount, hover and previews (#163)
+
+
+def test_a_drag_of_a_style_s_amount_is_one_step_to_undo(session, library, photo):
+    before = Params(exposure=0.5)
+    session.commit(before)
+    session.apply_style("Faded")
+    full = session.params
+
+    for amount in (0.9, 0.5, 0.2):
+        session.preview_style_amount(amount)
+    session.set_style_amount(0.2)
+    session.preview_style_amount(0.6)
+    session.set_style_amount(0.6)
+
+    assert session.params == styles.blend(before, full, 0.6)
+    assert json.loads(library.edit_json(photo[0]))["matte"]["black"] == pytest.approx(
+        full.matte.black * 0.6
+    )
+    assert len(session.history()[0]) == 3
+    session.undo()
+    assert session.params == before
+    assert session.style_link() is None
+
+
+def test_amount_0_is_the_edit_before_the_style_and_no_step(session, library, photo):
+    session.apply_style("Sepia")
+
+    session.set_style_amount(0)
+
+    assert session.params == Params()
+    assert not session.can_undo()
+    assert library.edit_json(photo[0]) is None
+    # Up again: one step once more
+    session.set_style_amount(1)
+    assert session.params.monochrome.enabled and len(session.history()[0]) == 2
+
+
+def test_any_other_change_ends_the_link_to_the_style(session):
+    links = []
+    session.style_linked.connect(links.append)
+    session.apply_style("Faded")
+    assert session.style_link() == ("Faded", 1.0)
+
+    session.preview(session.params.with_changes(exposure=1.0))
+
+    assert session.style_link() is None and links == [("Faded", 1.0), None]
+    # The slider can no longer change anything
+    params = session.params
+    session.set_style_amount(0.3)
+    assert session.params == params
+
+
+def test_hovering_a_style_shows_it_without_changing_the_edit(session, library, photo, qtbot):
+    with qtbot.waitSignal(session.image_ready, timeout=TIMEOUT) as shown:
+        session.hover_style("B&W neutral")
+    image = shown.args[0].convertToFormat(QImage.Format.Format_RGB888)
+    pixel = image.pixelColor(image.width() // 2, image.height() // 2)
+    assert pixel.red() == pixel.green() == pixel.blue()
+
+    with qtbot.waitSignal(session.image_ready, timeout=TIMEOUT):
+        session.hover_style(None)
+
+    assert session.params == Params()
+    assert not session.can_undo() and len(session.history()[0]) == 1
+    assert library.edit_json(photo[0]) is None
+
+
+def test_the_previews_are_one_per_style_rendered_at_low_priority_off_the_window_s_thread(
+    session, qtbot, monkeypatch
+):
+    asked = []
+    submit = develop.workers.submit
+
+    def recording(fn, *args, **kwargs):
+        if fn is _session.render_small:
+            asked.append((kwargs["lane"], kwargs["priority"]))
+        return submit(fn, *args, **kwargs)
+
+    monkeypatch.setattr(develop.workers, "submit", recording)
+    ready = {}
+    session.style_preview_ready.connect(lambda name, image: ready.setdefault(name, image))
+
+    session.set_previews_wanted(True)
+    qtbot.waitUntil(lambda: len(ready) == len(styles.STYLES), timeout=TIMEOUT)
+
+    assert set(ready) == {style.name for style in styles.STYLES}
+    assert set(asked) == {(develop.workers.DEVELOP, develop.workers.LATER)}
+    assert len(asked) == len(styles.STYLES)
+    assert max(ready["Faded"].width(), ready["Faded"].height()) <= develop.PREVIEW_SIDE
+    # A change of the look alone changes no preview: a style replaces the look
+    session.commit(Params(basic=Basic(contrast=40)))
+    qtbot.wait(develop._PREVIEW_DELAY_MS * 2)
+    assert len(asked) == len(styles.STYLES)
+    # Any other change renders them again
+    session.commit(Params(exposure=1.0))
+    qtbot.waitUntil(lambda: len(asked) == 2 * len(styles.STYLES), timeout=TIMEOUT)
+    session.set_previews_wanted(False)
