@@ -25,6 +25,7 @@ from lumina.core.errors import CameraBusy, NotConnected
 from lumina.integration import style
 from lumina.qt_models import importing
 from lumina.ui import settings
+from lumina.ui.dates import day_text
 
 # Layouts and namings in words, with what they make of a photo taken on 14 October 2026
 LAYOUTS = (
@@ -275,7 +276,7 @@ class ImportDialog(QDialog):
         for day in sorted(days, reverse=True):
             photos = days[day]
             new = [c for c in photos if again or not c.imported]
-            words = f"{day:%A %-d %B %Y}  ·  {len(photos)} photo{'s' * (len(photos) != 1)}"
+            words = f"{day_text(day)}  ·  {len(photos)} photo{'s' * (len(photos) != 1)}"
             if len(new) < len(photos):
                 words += f", {len(photos) - len(new)} imported before"
             item = QListWidgetItem(words)

@@ -27,9 +27,9 @@ from lumina.qt_models.search import SearchService
 from lumina.qt_models.sharpness import SharpnessService
 from lumina.qt_models.tether import CameraService
 from lumina.ui import settings
+from lumina.ui.dates import when_text
 from lumina.ui.job_reports import JobReports, watch_services
 from lumina.ui.main_window import MainWindow
-from lumina.ui.settings_dialog import when_text
 
 # How often the garbage is collected, in milliseconds
 _COLLECT_MS = 5000

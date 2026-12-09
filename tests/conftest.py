@@ -1,5 +1,6 @@
 import atexit
 import gc
+import locale
 import os
 import shutil
 import tempfile
@@ -71,3 +72,25 @@ def drafts(monkeypatch):
 
     monkeypatch.setattr(HeifImageFile, "draft", spy)
     return chosen
+
+
+# Locales whose month and day names are not English, any of which may be installed
+_FOREIGN_LOCALES = ("fi_FI.UTF-8", "de_DE.UTF-8", "fr_FR.UTF-8", "sv_SE.UTF-8", "es_ES.UTF-8")
+
+
+@pytest.fixture
+def foreign_time_locale():
+    """LC_TIME set to a non-English locale, as creating the QApplication does on such a
+    desktop, and put back afterwards. Skips when none is installed."""
+    before = locale.setlocale(locale.LC_TIME)
+    for name in _FOREIGN_LOCALES:
+        try:
+            locale.setlocale(locale.LC_TIME, name)
+        except locale.Error:
+            continue
+        try:
+            yield name
+        finally:
+            locale.setlocale(locale.LC_TIME, before)
+        return
+    pytest.skip("no non-English locale is installed")

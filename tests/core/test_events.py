@@ -67,6 +67,13 @@ def test_an_event_is_named_by_its_dates(first, last, name):
     assert events.range_name(first, last) == name
 
 
+def test_event_names_are_english_whatever_the_time_locale(foreign_time_locale):
+    assert date(2026, 3, 4).strftime("%b") != "Mar"  # the locale is in effect
+
+    assert events.range_name(date(2026, 2, 28), date(2026, 3, 3)) == "28 Feb – 3 Mar 2026"
+    assert events.range_name(date(2025, 12, 28), date(2026, 1, 3)) == "28 Dec 2025 – 3 Jan 2026"
+
+
 def test_an_event_over_midnight_is_a_range_of_two_days():
     event = events.group(["2026-03-04 23:00:00", "2026-03-05 01:00:00"])[0]
 

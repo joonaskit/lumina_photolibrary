@@ -37,29 +37,13 @@ from lumina.qt_models.backups import (
 )
 from lumina.ui import settings
 from lumina.ui.appearance import AccentDots, Segments
+from lumina.ui.dates import when_text
 from lumina.ui.develop_view import SECTION_NAMES, SECTIONS
 
 _DENSITIES = (("comfortable", "Comfortable"), ("compact", "Compact"))
 # After the limit was last changed, so that spinning it down does not delete on the way
 _LIMIT_SETTLE_MS = 1500
 _MAX_LIMIT_GB = 1000
-
-
-_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-_MONTHS = (
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-)
 
 
 def size_text(size):
@@ -69,13 +53,6 @@ def size_text(size):
     if size >= 1024**2:
         return f"{size / 1024**2:.0f} MB"
     return f"{max(1, round(size / 1024))} KB"
-
-
-def when_text(when, joiner=", "):
-    """ "Friday 16 October 2026, 09:30": in English as the rest of the app, not in the
-    locale's words, which Qt makes strftime use."""
-    day = f"{_DAYS[when.weekday()]} {when.day} {_MONTHS[when.month - 1]} {when.year}"
-    return f"{day}{joiner}{when:%H:%M}"
 
 
 _KINDS = {
