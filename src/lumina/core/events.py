@@ -15,6 +15,9 @@ GAP = timedelta(hours=6)
 LISTED_FROM = 10
 
 _TEXT = "%Y-%m-%d %H:%M:%S"
+# In English as the rest of the app, not through strftime's %b, which follows LC_TIME once
+# Qt has called setlocale
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 @dataclass(frozen=True)
@@ -62,13 +65,17 @@ def group(times, gap=GAP):
 
 def range_name(first, last):
     """ "4 Mar 2026", "4–9 Mar 2026", "28 Feb – 3 Mar 2026" or "28 Dec 2025 – 3 Jan 2026"."""
+
+    def month(day):
+        return _MONTHS[day.month - 1]
+
     if first == last:
-        return f"{first.day} {first:%b %Y}"
+        return f"{first.day} {month(first)} {first.year}"
     if (first.year, first.month) == (last.year, last.month):
-        return f"{first.day}–{last.day} {last:%b %Y}"
+        return f"{first.day}–{last.day} {month(last)} {last.year}"
     if first.year == last.year:
-        return f"{first.day} {first:%b} – {last.day} {last:%b %Y}"
-    return f"{first.day} {first:%b %Y} – {last.day} {last:%b %Y}"
+        return f"{first.day} {month(first)} – {last.day} {month(last)} {last.year}"
+    return f"{first.day} {month(first)} {first.year} – {last.day} {month(last)} {last.year}"
 
 
 def day_ranges(years, today):
