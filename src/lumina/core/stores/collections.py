@@ -18,6 +18,17 @@ class CollectionsStore:
         )
         return [Collection(r[0], r[1], r[2], None if r[2] is not None else r[3]) for r in rows]
 
+    def photo_collections(self, photo_id):
+        """The names of the manual collections that hold the photo, by name. A smart
+        collection holds no photos: what it shows is its filter's."""
+        rows = self.db.execute(
+            "SELECT c.name FROM collections c "
+            "JOIN collection_photos m ON m.collection_id = c.id "
+            "WHERE m.photo_id = ? ORDER BY c.name COLLATE NOCASE",
+            (photo_id,),
+        )
+        return [row[0] for row in rows]
+
     def add_collection(self, name, query=None):
         """A new collection, smart when it has a `query` (JSON). Returns its id; a
         ValueError when the name is empty or another collection has it."""

@@ -592,6 +592,16 @@ def _stylesheet():
             border: 1px solid {card_border}; border-radius: {large}px; padding: {gap(2)}px;
         }}
 
+        /* The info panel: a card as the sidebar, on the other side */
+        #infoPanel {{
+            background: {card}; border: 1px solid {card_border}; border-radius: {large}px;
+        }}
+        QScrollArea#infoScroll, QScrollArea#infoScroll > QWidget > QWidget {{
+            background: transparent; border: none;
+        }}
+        /* Its headings in line with the names under them */
+        #infoPanel #heading {{ padding: {gap(8)}px 0 {gap(2)}px 0; }}
+
         /* The library's folders, as filehouse's sidebar */
         #sidebar {{
             padding: {gap(8)}px; background: {card}; border: 1px solid {card_border};

@@ -50,6 +50,13 @@ def describe_photo(photo):
     for value in (photo.model, photo.lens):
         if value:
             parts.append(value)
+    parts.extend(exposure_parts(photo))
+    return "  ·  ".join(parts)
+
+
+def exposure_parts(photo):
+    """How a photo was exposed, each part known: ["250 mm", "1/250 s", "f/5.6", "ISO 400"]."""
+    parts = []
     if photo.focal_length:
         parts.append(f"{photo.focal_length:g} mm")
     exposure = photo.exposure_time
@@ -59,7 +66,7 @@ def describe_photo(photo):
         parts.append(f"f/{photo.aperture:g}")
     if photo.iso:
         parts.append(f"ISO {photo.iso}")
-    return "  ·  ".join(parts)
+    return parts
 
 
 def photo_name(service, photo_id):
