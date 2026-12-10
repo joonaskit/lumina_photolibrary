@@ -234,6 +234,15 @@ def chosen_look(shell=None):
     return None if shell and follow_shell() else look()
 
 
+def info_panel_shown():
+    """Whether the info panel shows beside the grid and the viewer. Off at first."""
+    return _settings().value("viewer/info_panel") in (True, "true")
+
+
+def set_info_panel_shown(on):
+    _settings().setValue("viewer/info_panel", bool(on))
+
+
 def advance_after_flag():
     """Whether the viewer steps to the next photo after one is flagged. Off at first."""
     return _settings().value("viewer/advance_after_flag") in (True, "true")

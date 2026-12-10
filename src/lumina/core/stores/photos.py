@@ -174,6 +174,16 @@ class PhotosStore:
         row = self.db.execute("SELECT * FROM photos WHERE id = ?", (photo_id,)).fetchone()
         return _photo(row) if row is not None else None
 
+    def photo_volume(self, photo_id):
+        """(key, label, where it was last mounted) of the drive the photo is on, or None
+        when the library has no such photo."""
+        row = self.db.execute(
+            "SELECT v.key, v.label, v.last_mount FROM photos p "
+            "JOIN volumes v ON v.id = p.volume_id WHERE p.id = ?",
+            (photo_id,),
+        ).fetchone()
+        return tuple(row) if row is not None else None
+
     def photo_at(self, key, path):
         """The id of the photo at `path` (from the root) of volume `key`, or None."""
         row = self.db.execute(

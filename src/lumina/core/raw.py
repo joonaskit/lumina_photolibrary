@@ -36,6 +36,20 @@ def apply_flip(image, flip):
     return image.transpose(turn) if turn is not None else image
 
 
+def pixel_size(path):
+    """(width, height) of the RAW file's image upright, as LibRaw develops it: the
+    photo's own size, not its preview's. Reads only what describes it. Raises
+    PhotoError naming the file."""
+    try:
+        with rawpy.imread(str(path)) as raw:
+            sizes = raw.sizes
+            size = (sizes.width, sizes.height)
+            # LibRaw's flip: 5 and 6 are a quarter turn
+            return size[::-1] if sizes.flip in (5, 6) else size
+    except (rawpy.LibRawError, OSError, ValueError) as error:
+        raise PhotoError(path, f"cannot read its size ({error})") from error
+
+
 def load_preview(path, max_side=None):
     """The embedded preview of a RAW file as an upright RGB `PIL.Image`.
 

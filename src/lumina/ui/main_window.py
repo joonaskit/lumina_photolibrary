@@ -47,6 +47,7 @@ from lumina.ui.controllers.culling import Culling
 from lumina.ui.controllers.develop import DevelopPage
 from lumina.ui.controllers.grid import GridPage
 from lumina.ui.controllers.importing import Importing
+from lumina.ui.controllers.info import InfoPanelPart
 from lumina.ui.controllers.keywording import Keywording
 from lumina.ui.controllers.merging import Merging
 from lumina.ui.controllers.navigation import Navigator
@@ -61,6 +62,7 @@ from lumina.ui.develop_view import DevelopView
 from lumina.ui.filters import FilterBar
 from lumina.ui.grid_size import GridSizeSwitch
 from lumina.ui.image_view import ImageView
+from lumina.ui.info_panel import InfoPanel
 from lumina.ui.job_list import JobsButton
 from lumina.ui.job_status import JobStatus, export_status, import_status, merge_status
 from lumina.ui.live_view import LivePanel
@@ -343,6 +345,8 @@ class MainWindow(QMainWindow):
         layout = QHBoxLayout()
         layout.addWidget(self.sidebar)
         layout.addWidget(self.pages, 1)
+        self.info_panel = InfoPanel()
+        layout.addWidget(self.info_panel)
         column.addLayout(layout, 1)
         self.setCentralWidget(outer)
 
@@ -463,6 +467,7 @@ class MainWindow(QMainWindow):
             self,
         )
         self.merging = Merging(nav, model, service, self.merge, self)
+        self.info = InfoPanelPart(self.info_panel, nav, model, service, self.info_action, self)
         self.opening = Opening(nav, model, service, self.browser, self.sidebar, self)
         self.importing = Importing(
             service, self.importer, self.browser, self.sidebar, messages, self
@@ -566,6 +571,7 @@ class MainWindow(QMainWindow):
         for action in (self.reset_action, self.export_action):
             shortcuts.enable(action, developing, "In the Develop view")
         shortcuts.enable(self.edit_action, page in (_GRID, _VIEWER), "In the grid and the viewer")
+        shortcuts.enable(self.info_action, page in (_GRID, _VIEWER), "In the grid and the viewer")
 
     def _make_status_bar(self):
         self.status = QLabel()
@@ -751,6 +757,11 @@ class MainWindow(QMainWindow):
         self.next_action = QAction("Next Photo", self)
         self.next_action.setShortcut(QKeySequence(Qt.Key.Key_Right))
         self.next_action.triggered.connect(lambda: self.nav.step(1))
+        self.info_action = QAction("Info Panel", self)
+        self.info_action.setCheckable(True)
+        self.info_action.setShortcut(QKeySequence(Qt.Key.Key_I))
+        self.info_action.setToolTip("Everything known about the photo, beside it (I)")
+        self.addAction(self.info_action)
         self.find_action = QAction("Search", self)
         self.find_action.setShortcut(QKeySequence.StandardKey.Find)
         self.find_action.triggered.connect(lambda: self.searching.focus_search())
@@ -881,6 +892,7 @@ class MainWindow(QMainWindow):
             self.import_action,
             self.edit_action,
             self.similar_action,
+            self.info_action,
             self.find_duplicates_action,
             self.export_selected_action,
             self.larger_action,

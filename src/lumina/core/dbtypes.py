@@ -152,6 +152,36 @@ class Photo:
     taken: str | None = None
 
 
+@dataclass(frozen=True)
+class PhotoInfo:
+    """What the info panel tells of a photo (#78): its record, and what the library
+    keeps of it elsewhere."""
+
+    photo: Photo
+    # Where the file is now, or None when its drive is not connected
+    location: str | None = None
+    # Where it was when its drive was last seen, for one that is not connected
+    last_seen: str | None = None
+    # The name of the drive it is on, when it has one
+    volume_label: str | None = None
+    # Its keywords, each as its whole path ("Places > Finland > Helsinki"), by path
+    keywords: tuple = ()
+    # The names of the manual collections that hold it
+    collections: tuple = ()
+    # Whether its own edit is stored, and how many virtual copies it has
+    edited: bool = False
+    copies: int = 0
+    # How many photos its stack has (0 for none) and its place there, the top 1
+    stack_size: int = 0
+    stack_place: int = 0
+    # Its sharpness score (core/sharpness.py), or None with why it could not be read,
+    # or both None while it is not scored
+    sharpness: float | None = None
+    sharpness_error: str | None = None
+    # (HDR or PANORAMA, how many photos) of a photo a merge made, or None
+    derived: tuple | None = None
+
+
 def _photo(row):
     # Every column must be a field: one added to `photos` without it fails here
     fields = dict(row)

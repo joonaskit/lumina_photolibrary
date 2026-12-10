@@ -44,6 +44,22 @@ def is_photo(path):
     return str(path).lower().endswith(tuple(PHOTO_EXTENSIONS))
 
 
+def pixel_size(path):
+    """(width, height) of the photo at `path` upright and in full: its own size, a RAW
+    file's developed image rather than its preview. Reads only the file's header.
+    Raises PhotoError naming the file."""
+    if raw.is_raw(path):
+        return raw.pixel_size(path)
+    if linear_tiff.is_linear(path):
+        return tuple(linear_tiff.size(path))
+    try:
+        with Image.open(path) as image:
+            orientation = image.getexif().get(raw.EXIF_ORIENTATION, 1)
+            return raw.upright_size(image.size, orientation)
+    except (OSError, ValueError) as error:
+        raise PhotoError(path, f"cannot read its size ({error})") from error
+
+
 def load_pixels(path, max_side):
     """The photo at `path`, upright, no larger than `max_side` on its longer side, or in
     full with `max_side` None. For a RAW file, its embedded preview. Raises PhotoError

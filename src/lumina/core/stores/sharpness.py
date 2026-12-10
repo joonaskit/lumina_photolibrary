@@ -27,6 +27,14 @@ class SharpnessStore:
         where, args = _pending_sharpness(volume_keys)
         return self.db.execute(f"SELECT COUNT(DISTINCT p.content_id) {where}", args).fetchone()[0]
 
+    def sharpness_of(self, content_id):
+        """(score, error) of the photo with `content_id`: a score, or None and why it
+        could not be read; None when it is not scored yet."""
+        row = self.db.execute(
+            "SELECT score, error FROM sharpness WHERE content_id = ?", (content_id,)
+        ).fetchone()
+        return (row[0], row[1]) if row is not None else None
+
     def write_sharpness(self, scores=(), failed=()):
         """`scores`: (content_id, score); `failed`: (content_id, message)."""
         with self.transaction():

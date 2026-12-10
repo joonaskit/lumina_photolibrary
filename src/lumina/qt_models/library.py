@@ -23,6 +23,7 @@ from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal
 
 from lumina.core import (
     bursts,
+    dbtypes,
     embed,
     events,
     images,
@@ -462,6 +463,56 @@ class LibraryService(QObject):
         """Everything the library knows of one photo (a Photo), or None."""
         self.settle()
         return self.db.photo(photo_id)
+
+    def photo_info(self, photo_id):
+        """What the info panel tells of a photo (a PhotoInfo), or None when the library
+        has no such photo."""
+        self.settle()
+        db = self.db
+        photo = db.photo(photo_id)
+        if photo is None:
+            return None
+        key, label, last_mount = db.photo_volume(photo_id)
+        location = self.resolve(key, photo.path)
+        last_seen = None
+        if location is None and last_mount:
+            last_seen = os.path.join(last_mount, photo.path)
+        paths = db.keyword_paths()
+        keywords = db.photo_keywords([photo_id]).get(photo_id, ())
+        stack = db.stack_members(photo.stack_id) if photo.stack_id is not None else []
+        scored = db.sharpness_of(photo.content_id) if photo.content_id else None
+        return dbtypes.PhotoInfo(
+            photo=photo,
+            location=location,
+            last_seen=last_seen,
+            volume_label=label,
+            keywords=tuple(
+                sorted(
+                    (paths[keyword] for keyword in keywords if keyword in paths),
+                    key=lambda path: [name.casefold() for name in path.split(" > ")],
+                )
+            ),
+            collections=tuple(db.photo_collections(photo_id)),
+            edited=db.edit(photo_id) is not None,
+            copies=len([copy for copy in db.copies(photo_id) if copy]),
+            stack_size=len(stack),
+            stack_place=stack.index(photo_id) + 1 if photo_id in stack else 0,
+            sharpness=scored[0] if scored else None,
+            sharpness_error=scored[1] if scored else None,
+            derived=db.derived_of(photo_id),
+        )
+
+    def read_pixel_size(self, path, on_done, on_error):
+        """Read the size of the photo at `path` from its file, on a thread: then
+        `on_done((width, height))`, or `on_error(PhotoError)`. Returns the Future."""
+        return workers.submit(
+            images.pixel_size,
+            path,
+            on_done=on_done,
+            on_error=on_error,
+            owner=self,
+            lane=workers.IO,
+        )
 
     def derived_of(self, photo_id):
         """(kind, how many photos it was made from) of a photo an HDR merge or a panorama
