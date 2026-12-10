@@ -140,7 +140,8 @@ SECTIONS = (
     ("monochrome", "BLACK & WHITE"),
     ("grading", "COLOUR GRADING"),
     ("matte", "MATTE"),
-    ("effects", "EFFECTS"),
+    ("vignette", "VIGNETTE"),
+    ("grain", "GRAIN"),
     ("masks", "LOCAL ADJUSTMENTS"),
     ("lens", "LENS"),
     ("crop", "CROP & ROTATE"),
@@ -167,7 +168,8 @@ SECTION_FIELDS = {
     "monochrome": ("monochrome",),
     "grading": ("grading",),
     "matte": ("matte",),
-    "effects": ("vignette", "grain"),
+    "vignette": ("vignette",),
+    "grain": ("grain",),
     "masks": ("masks",),
     "lens": ("lens",),
     "crop": (
@@ -1045,10 +1047,10 @@ class DevelopView(QWidget):
             layout, "Desaturate shadows", *DESATURATION, field="shadow_desaturation"
         )
 
-        layout = self._begin(root, "effects", "EFFECTS")
+        layout = self._begin(root, "vignette", "VIGNETTE")
         self.vignette = {
             "amount": self._slider(
-                layout, "Vignette", *VIGNETTE, step=1, decimals=0, field="vignette.amount"
+                layout, "Amount", *VIGNETTE, step=1, decimals=0, field="vignette.amount"
             ),
             "midpoint": self._slider(
                 layout,
@@ -1069,13 +1071,15 @@ class DevelopView(QWidget):
                 default=DEFAULT_FEATHER,
             ),
         }
+
+        layout = self._begin(root, "grain", "GRAIN")
         self.grain = {
             "amount": self._slider(
-                layout, "Grain", *PERCENT, step=1, decimals=0, field="grain.amount"
+                layout, "Amount", *PERCENT, step=1, decimals=0, field="grain.amount"
             ),
             "size": self._slider(
                 layout,
-                "Grain size",
+                "Size",
                 *PERCENT,
                 step=1,
                 decimals=0,
