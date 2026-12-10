@@ -1,0 +1,109 @@
+{
+  "kind": "lumina-style",
+  "name": "Space-age slide",
+  "description": "Hard contrast, black skies, a cool cast and restrained reds with fine grain, in the manner of the slide film of 1960s and 70s spaceflight photographs",
+  "look": {
+    "version": 13,
+    "basic": {
+      "contrast": 30.0,
+      "highlights": -10.0,
+      "shadows": 0.0,
+      "whites": 0.0,
+      "blacks": -25.0
+    },
+    "colour": {
+      "vibrance": 0.0,
+      "saturation": -5.0
+    },
+    "hsl": {
+      "red": {
+        "hue": 0.0,
+        "saturation": -15.0,
+        "luminance": 0.0
+      },
+      "orange": {
+        "hue": 0.0,
+        "saturation": -10.0,
+        "luminance": 0.0
+      },
+      "yellow": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "green": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "aqua": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "blue": {
+        "hue": -5.0,
+        "saturation": 10.0,
+        "luminance": 0.0
+      },
+      "purple": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "magenta": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      }
+    },
+    "grading": {
+      "shadows": {
+        "hue": 200.0,
+        "saturation": 10.0,
+        "luminance": 0.0
+      },
+      "midtones": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "highlights": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "blending": 50.0,
+      "balance": 0.0
+    },
+    "curves": {
+      "rgb": [
+        [0.0, 0.0],
+        [0.25, 0.22],
+        [0.75, 0.79],
+        [1.0, 1.0]
+      ],
+      "red": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ],
+      "green": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ],
+      "blue": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ]
+    },
+    "vignette": {
+      "amount": -8.0,
+      "midpoint": 50.0,
+      "feather": 50.0
+    },
+    "grain": {
+      "amount": 6.0,
+      "size": 20.0
+    }
+  }
+}

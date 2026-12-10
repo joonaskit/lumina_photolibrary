@@ -1,0 +1,35 @@
+{
+  "kind": "lumina-style",
+  "name": "Cross-processed",
+  "description": "Strong, shifted colours: yellow-green highlights and blue shadows, as slide film developed as negative film",
+  "look": {
+    "version": 13,
+    "colour": {
+      "vibrance": 0.0,
+      "saturation": 10.0
+    },
+    "curves": {
+      "rgb": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ],
+      "red": [
+        [0.0, 0.0],
+        [0.25, 0.2],
+        [0.75, 0.82],
+        [1.0, 1.0]
+      ],
+      "green": [
+        [0.0, 0.0],
+        [0.25, 0.22],
+        [0.75, 0.8],
+        [1.0, 1.0]
+      ],
+      "blue": [
+        [0.0, 0.12],
+        [0.5, 0.5],
+        [1.0, 0.88]
+      ]
+    }
+  }
+}

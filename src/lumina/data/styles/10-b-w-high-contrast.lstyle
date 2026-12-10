@@ -1,0 +1,35 @@
+{
+  "kind": "lumina-style",
+  "name": "B&W high contrast",
+  "description": "Black and white with deep blacks, dark skies and coarse grain, as through a red filter on a fast film",
+  "look": {
+    "version": 13,
+    "basic": {
+      "contrast": 35.0,
+      "highlights": 0.0,
+      "shadows": 0.0,
+      "whites": 0.0,
+      "blacks": -20.0
+    },
+    "monochrome": {
+      "enabled": true,
+      "red": 20.0,
+      "orange": 10.0,
+      "yellow": 0.0,
+      "green": 0.0,
+      "aqua": -15.0,
+      "blue": -30.0,
+      "purple": 0.0,
+      "magenta": 0.0
+    },
+    "vignette": {
+      "amount": -15.0,
+      "midpoint": 50.0,
+      "feather": 50.0
+    },
+    "grain": {
+      "amount": 35.0,
+      "size": 40.0
+    }
+  }
+}

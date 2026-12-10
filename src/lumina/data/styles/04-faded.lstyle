@@ -1,0 +1,43 @@
+{
+  "kind": "lumina-style",
+  "name": "Faded",
+  "description": "Washed-out blacks and whites, muted colours and warm highlights",
+  "look": {
+    "version": 13,
+    "basic": {
+      "contrast": -10.0,
+      "highlights": 0.0,
+      "shadows": 0.0,
+      "whites": 0.0,
+      "blacks": 0.0
+    },
+    "colour": {
+      "vibrance": 0.0,
+      "saturation": -20.0
+    },
+    "grading": {
+      "shadows": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "midtones": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "highlights": {
+        "hue": 40.0,
+        "saturation": 6.0,
+        "luminance": 0.0
+      },
+      "blending": 50.0,
+      "balance": 0.0
+    },
+    "matte": {
+      "black": 0.15,
+      "white": 0.08,
+      "shadow_desaturation": 0.3
+    }
+  }
+}

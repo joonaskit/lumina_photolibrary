@@ -1,0 +1,97 @@
+{
+  "kind": "lumina-style",
+  "name": "Consumer colour film",
+  "description": "Warm yellows, olive greens and lifted blacks, in the manner of an everyday colour negative film",
+  "look": {
+    "version": 13,
+    "hsl": {
+      "red": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "orange": {
+        "hue": 0.0,
+        "saturation": 10.0,
+        "luminance": 0.0
+      },
+      "yellow": {
+        "hue": -10.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "green": {
+        "hue": -15.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "aqua": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "blue": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "purple": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "magenta": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      }
+    },
+    "grading": {
+      "shadows": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "midtones": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "highlights": {
+        "hue": 45.0,
+        "saturation": 8.0,
+        "luminance": 0.0
+      },
+      "blending": 50.0,
+      "balance": 0.0
+    },
+    "curves": {
+      "rgb": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ],
+      "red": [
+        [0.0, 0.0],
+        [0.75, 0.79],
+        [1.0, 1.0]
+      ],
+      "green": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ],
+      "blue": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ]
+    },
+    "matte": {
+      "black": 0.1,
+      "white": 0.0,
+      "shadow_desaturation": 0.0
+    },
+    "grain": {
+      "amount": 25.0,
+      "size": 25.0
+    }
+  }
+}

@@ -39,6 +39,10 @@ lumina = "lumina.app:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+# The built-in styles (#170)
+"lumina.data.styles" = ["*.lstyle"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # For the small photos the tests make: tests/photos.py

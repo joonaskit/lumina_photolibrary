@@ -32,7 +32,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 import numpy as np
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QFile, QObject, QTimer, Signal
 from PySide6.QtGui import QImage
 
 from lumina.core import colour_checker as _colour_checker
@@ -45,6 +45,7 @@ from lumina.core.edit import hsl as _hsl
 from lumina.core.edit import params as _params
 from lumina.core.edit import pipeline as _pipeline
 from lumina.core.edit import session as _session
+from lumina.core.edit import style_files as _style_files
 from lumina.core.edit import styles as _styles
 from lumina.qt_models import workers
 from lumina.qt_models.exporting import ExportService
@@ -120,6 +121,12 @@ class DevelopSession(QObject):
     style_linked = Signal(object)
     # A style's preview on the open photo: its name and the QImage
     style_preview_ready = Signal(str, object)
+    # The styles shown changed: the user's styles folder was read again (#170)
+    styles_changed = Signal()
+    # The files in the user's styles folder that can't be read, each named, as a list
+    style_errors = Signal(list)
+    # Importing, saving, exporting or removing a style failed: why, naming the file
+    style_file_failed = Signal(str)
 
     def __init__(self, service, parent=None, exporter=None):
         """`service` is the LibraryService; `exporter` the ExportService the photo is
@@ -183,6 +190,12 @@ class DevelopSession(QObject):
         self._preview_timer.setInterval(_PREVIEW_DELAY_MS)
         self._preview_timer.timeout.connect(self._render_previews)
         self.params_changed.connect(lambda _params: self._schedule_previews())
+        # The user's own styles, by the name shown (see `_name_user_styles`), and the
+        # folder they are in; read on the IO lane by `reload_styles`
+        self.styles_folder = _style_files.user_folder()
+        self._user_styles = {}
+        self._reading_styles = None
+        self._read_styles_again = False
 
     # Opening and closing
 
@@ -759,15 +772,26 @@ class DevelopSession(QObject):
         except (ValueError, _params.NewerParams) as error:
             self.failed.emit(f"Preset “{name}” can't be used: {error}")
 
-    @staticmethod
-    def styles():
-        """The built-in styles, as (name, description) in the order they are shown."""
-        return [(style.name, style.description) for style in _styles.STYLES]
+    def styles(self):
+        """The styles, as (name, description, mine) in the order they are shown: the
+        built-in ones, then the user's own (`mine`), each by a name of its own."""
+        return [(style.name, style.description, False) for style in _styles.STYLES] + [
+            (name, style.description, True) for name, style in self._user_styles.items()
+        ]
+
+    def _find_style(self, name):
+        if name in self._user_styles:
+            return self._user_styles[name]
+        return _styles.style(name)
+
+    def _all_styles(self):
+        # (name shown, style)
+        return [(style.name, style) for style in _styles.STYLES] + list(self._user_styles.items())
 
     def apply_style(self, name):
-        """Put the built-in style `name` over the edit's look, as one change. The edit is
-        linked to it until another change: `set_style_amount` can then blend it in."""
-        style = _styles.style(name)
+        """Put the style `name` over the edit's look, as one change. The edit is linked to
+        it until another change: `set_style_amount` can then blend it in."""
+        style = self._find_style(name)
         if style is None or not self.is_open():
             return
         before = self.params
@@ -836,7 +860,7 @@ class DevelopSession(QObject):
         """Show the edit with the style `name` on it, or the edit again (None): only what
         is shown, saving nothing and adding no step."""
         hover = None
-        style = _styles.style(name) if name else None
+        style = self._find_style(name) if name else None
         if style is not None and self.is_open():
             hover = _params.apply_preset(self.params, style.document())
         if hover != self._hover:
@@ -874,7 +898,7 @@ class DevelopSession(QObject):
             return
         self._cancel_previews()
         self._preview_key = key
-        for style in _styles.STYLES:
+        for name, style in self._all_styles():
             look = _params.apply_preset(base, style.document())
             self._preview_futures.append(
                 workers.submit(
@@ -882,7 +906,7 @@ class DevelopSession(QObject):
                     self.path,
                     look.to_json(),
                     PREVIEW_SIDE,
-                    on_done=lambda rendered, name=style.name: self._on_preview(key, name, rendered),
+                    on_done=lambda rendered, name=name: self._on_preview(key, name, rendered),
                     on_error=lambda _error: None,
                     owner=self,
                     lane=workers.DEVELOP,
@@ -901,6 +925,149 @@ class DevelopSession(QObject):
             QImage.Format.Format_RGB888,
         ).copy()
         self.style_preview_ready.emit(name, image)
+
+    # The user's own styles, as files (#170)
+
+    def reload_styles(self):
+        """Read the user's styles folder again, on the IO lane; `styles_changed` follows
+        when what is shown changes, and `style_errors` with the files that can't be read."""
+        if self._reading_styles is not None and not self._reading_styles.done():
+            # What changed meanwhile may not be in that read: once more after it
+            self._read_styles_again = True
+            return
+        self._read_styles_again = False
+        self._reading_styles = workers.submit(
+            _style_files.read_folder,
+            self.styles_folder,
+            on_done=self._on_styles_read,
+            on_error=self._on_styles_unread,
+            owner=self,
+            lane=workers.IO,
+        )
+
+    def _on_styles_read(self, result):
+        self._reading_styles = None
+        if self._read_styles_again:
+            self.reload_styles()
+        found, errors = result
+        named = _name_user_styles(found)
+        self.style_errors.emit(errors)
+        if named == self._user_styles:
+            return
+        self._user_styles = named
+        # The previews again, for the styles that came
+        self._preview_key = None
+        self._schedule_previews()
+        self.styles_changed.emit()
+
+    def _on_styles_unread(self, error):
+        self._reading_styles = None
+        self.style_errors.emit([f"{self.styles_folder}: {error}"])
+
+    def user_style_names(self):
+        """The names in the user's style files (not as shown), for a name being given."""
+        return {style.name for style in self._user_styles.values()}
+
+    def import_styles(self, paths, ask):
+        """Copy the style files at `paths` into the user's styles folder, never changing
+        them. Each is read on the IO lane; for one whose name is one of the user's styles
+        already, `ask(name)` (on the window's thread) says "replace", "keep" (both) or
+        "skip"."""
+        paths = list(paths)
+        workers.submit(
+            _read_styles,
+            paths,
+            on_done=lambda read: self._add_styles(read, ask),
+            on_error=lambda error: self.style_file_failed.emit(str(error)),
+            owner=self,
+            lane=workers.IO,
+        )
+
+    def _add_styles(self, read, ask):
+        errors = [error for _style, error in read if error]
+        writes = []
+        for style, error in read:
+            if error:
+                continue
+            write = self._placed(style, ask)
+            if write is not None:
+                writes.append(write)
+        if errors:
+            self.style_file_failed.emit("\n".join(errors))
+        if writes:
+            self._write_styles(writes)
+
+    def _placed(self, style, ask):
+        """(style, file name, replace) for writing `style` into the folder, or None when
+        the user skips it: by `ask` when one of their styles has its name."""
+        taken = next((each for each in self._user_styles.values() if each.name == style.name), None)
+        if taken is not None:
+            answer = ask(style.name)
+            if answer == "skip":
+                return None
+            if answer == "replace":
+                return (style, os.path.basename(taken.path), True)
+        return (style, None, False)
+
+    def save_style(self, name, description, ask):
+        """Keep the look of the edit as it is now as the user's style `name`, a file in
+        their styles folder; `ask` as for `import_styles` when they have one by that name."""
+        if not self.is_open():
+            return
+        style = _style_files.Style(name, description, _style_files.look_of(self.params))
+        write = self._placed(style, ask)
+        if write is not None:
+            self._write_styles([write])
+
+    def _write_styles(self, writes):
+        workers.submit(
+            _write_styles,
+            str(self.styles_folder),
+            writes,
+            on_done=self._on_styles_written,
+            on_error=lambda error: self.style_file_failed.emit(str(error)),
+            owner=self,
+            lane=workers.IO,
+        )
+
+    def _on_styles_written(self, errors):
+        if errors:
+            self.style_file_failed.emit("\n".join(errors))
+        self.reload_styles()
+
+    def export_style(self, name, path, replace=False):
+        """Write the style `name` to `path`, for sharing; over a file there only when
+        `replace` (the user chose to replace it), else that fails, naming the file."""
+        style = self._find_style(name)
+        if style is None:
+            return
+        workers.submit(
+            _export_style,
+            style,
+            path,
+            replace,
+            on_done=lambda error: error and self.style_file_failed.emit(error),
+            on_error=lambda error: self.style_file_failed.emit(str(error)),
+            owner=self,
+            lane=workers.IO,
+        )
+
+    def remove_style(self, name):
+        """Move the file of the user's style `name` to the trash. Built-in styles stay."""
+        style = self._user_styles.get(name)
+        if style is None:
+            return
+        workers.submit(
+            _trash,
+            style.path,
+            on_done=lambda error: (
+                error and self.style_file_failed.emit(error),
+                self.reload_styles(),
+            ),
+            on_error=lambda error: self.style_file_failed.emit(str(error)),
+            owner=self,
+            lane=workers.IO,
+        )
 
     def settings_document(self, sections):
         """The `sections` of the edit as it is now, to put over other photos."""
@@ -1028,3 +1195,71 @@ class _Link:
     def __init__(self, name, before, after, amount, stepped):
         self.name, self.before, self.after = name, before, after
         self.amount, self.stepped = amount, stepped
+
+
+# The user's style files (#170): run on the IO lane
+
+
+def _name_user_styles(found):
+    """The user's styles by the name each is shown by: its own, "Name (mine)" when a
+    built-in style has it, and the file's name added when another of theirs has it."""
+    built_in = {style.name for style in _styles.STYLES}
+    named = {}
+    for style in found:
+        name = f"{style.name} (mine)" if style.name in built_in else style.name
+        if name in named or name in built_in:
+            name = f"{style.name} (mine, {os.path.basename(style.path)})"
+        named[name] = style
+    return named
+
+
+def _read_styles(paths):
+    """[(style, None) or (None, why)] for the files at `paths`, each read, none changed."""
+    read = []
+    for path in paths:
+        try:
+            read.append((_style_files.read(path), None))
+        except _style_files.StyleFileError as error:
+            read.append((None, str(error)))
+    return read
+
+
+def _write_styles(folder, writes):
+    """Write each (style, file name or None for a new one, replace) into `folder`. Returns
+    the errors, each naming its file; never over a file unless `replace`."""
+    os.makedirs(folder, exist_ok=True)
+    errors = []
+    for style, name, over in writes:
+        # A new file never takes the place of one made meanwhile: another name is chosen
+        for _attempt in range(100):
+            file_name = name or _style_files.file_name(style.name, folder)
+            path = os.path.join(folder, file_name)
+            try:
+                _style_files.write(path, style, replace=over)
+                break
+            except FileExistsError:
+                if name is not None:
+                    errors.append(f"{path}: is there already")
+                    break
+            except _style_files.StyleFileError as error:
+                errors.append(str(error))
+                break
+    return errors
+
+
+def _export_style(style, path, replace):
+    """Write `style` to `path`: None, or why not, naming the file."""
+    try:
+        _style_files.write(path, style, replace=replace)
+    except FileExistsError:
+        return f"{path}: is there already, and was not replaced"
+    except _style_files.StyleFileError as error:
+        return str(error)
+    return None
+
+
+def _trash(path):
+    """Move the file at `path` to the trash, never deleting it: None, or why not."""
+    if not QFile.moveToTrash(path)[0]:
+        return f"{path}: can't be moved to the trash"
+    return None
