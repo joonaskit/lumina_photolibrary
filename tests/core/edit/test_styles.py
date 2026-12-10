@@ -152,3 +152,43 @@ def test_black_and_white_follows_the_style_above_0_and_only_its_mix_is_mixed():
     assert low.monochrome.enabled
     assert low.monochrome.red == pytest.approx(after.monochrome.red * 0.01)
     assert not styles.blend(BEFORE, after, 0).monochrome.enabled
+
+
+# The space-age styles (#168)
+
+
+def mean_rgb(name, image):
+    return render(image, applied(styles.style(name))).reshape(-1, 3).astype(np.float64).mean(0)
+
+
+def test_space_age_slide_is_cooler_and_harder_than_the_photo():
+    grey = np.full((8, 8, 3), 0.05, np.float32)
+    red, _green, blue = mean_rgb("Space-age slide", grey)
+    ramp = np.repeat(np.linspace(0.02, 0.6, 16, dtype=np.float32), 16 * 3).reshape(16, 16, 3)
+    out = render(ramp, applied(styles.style("Space-age slide"))).astype(np.int32)
+    plain = render(ramp, Params()).astype(np.int32)
+
+    # Cyan in the shadows, and the tones spread further apart
+    assert blue > red + 2
+    assert np.ptp(out[..., 1]) > np.ptp(plain[..., 1])
+
+
+def test_faded_space_age_slide_is_magenta_with_lifted_blacks():
+    red, green, blue = mean_rgb("Faded space-age slide", np.full((8, 8, 3), 0.2, np.float32))
+    black = render(np.zeros((4, 4, 3), np.float32), applied(styles.style("Faded space-age slide")))
+
+    assert red > green + 5 and blue > green
+    assert black.min() > 10
+
+
+def test_b_w_fine_grain_makes_blue_lighter_than_red():
+    blue = np.zeros((8, 8, 3), np.float32)
+    blue[..., 2] = 0.5
+    red = np.zeros((8, 8, 3), np.float32)
+    red[..., 0] = 0.5
+    # Against the plain black and white, which mixes nothing
+    neutral = styles.style("B&W neutral")
+
+    assert mean_rgb("B&W fine grain", blue)[0] - mean_rgb("B&W fine grain", red)[0] > (
+        render(blue, applied(neutral)).mean() - render(red, applied(neutral)).mean()
+    )

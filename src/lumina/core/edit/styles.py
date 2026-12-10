@@ -139,6 +139,40 @@ STYLES = (
         ),
     ),
     Style(
+        "Space-age slide",
+        "Hard contrast, black skies, a cool cast and restrained reds with fine grain, in "
+        "the manner of the slide film of 1960s and 70s spaceflight photographs",
+        Params(
+            basic=Basic(contrast=30, highlights=-10, blacks=-25),
+            colour=Colour(saturation=-5),
+            hsl=Hsl(
+                red=Band(saturation=-15),
+                orange=Band(saturation=-10),
+                blue=Band(hue=-5, saturation=10),
+            ),
+            curves=Curves(rgb=((0, 0), (0.25, 0.22), (0.75, 0.79), (1, 1))),
+            grading=Grading(shadows=Wheel(hue=200, saturation=10)),
+            grain=Grain(amount=6, size=20),
+            vignette=Vignette(amount=-8),
+        ),
+    ),
+    Style(
+        "Faded space-age slide",
+        "Flat, muted and magenta, with lifted blacks, as an old spaceflight slide whose "
+        "cyan and yellow dyes have faded",
+        Params(
+            curves=Curves(
+                red=((0, 0), (0.5, 0.56), (1, 1)),
+                green=((0, 0), (0.5, 0.46), (1, 1)),
+                blue=((0, 0), (0.5, 0.48), (1, 1)),
+            ),
+            matte=Matte(black=0.10, white=0.05),
+            colour=Colour(saturation=-25),
+            grading=Grading(highlights=Wheel(hue=330, saturation=8)),
+            grain=Grain(amount=10),
+        ),
+    ),
+    Style(
         "B&W neutral",
         "Black and white with a gentle contrast",
         _BW_NEUTRAL,
@@ -162,6 +196,16 @@ STYLES = (
             basic=Basic(contrast=-15),
             matte=Matte(black=0.12),
             grain=Grain(amount=15),
+        ),
+    ),
+    Style(
+        "B&W fine grain",
+        "Crisp black and white with firm contrast, deep blacks, pale skies and fine "
+        "grain, in the manner of a slow panchromatic film",
+        Params(
+            monochrome=Monochrome(enabled=True, red=-10, orange=-5, aqua=20, blue=30),
+            basic=Basic(contrast=25, blacks=-25),
+            grain=Grain(amount=8, size=20),
         ),
     ),
     Style(
