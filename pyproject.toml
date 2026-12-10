@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lumina"
-version = "0.2.6"
+version = "0.2.7"
 description = "A local desktop photo library with semantic search and a non-destructive editor"
 readme = "README.md"
 license = "Apache-2.0"
@@ -38,6 +38,10 @@ lumina = "lumina.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+# The built-in styles (#170)
+"lumina.data.styles" = ["*.lstyle"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,61 @@
+{
+  "kind": "lumina-style",
+  "name": "Faded space-age slide",
+  "description": "Flat, muted and magenta, with lifted blacks, as an old spaceflight slide whose cyan and yellow dyes have faded",
+  "look": {
+    "version": 13,
+    "colour": {
+      "vibrance": 0.0,
+      "saturation": -25.0
+    },
+    "grading": {
+      "shadows": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "midtones": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "highlights": {
+        "hue": 330.0,
+        "saturation": 8.0,
+        "luminance": 0.0
+      },
+      "blending": 50.0,
+      "balance": 0.0
+    },
+    "curves": {
+      "rgb": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ],
+      "red": [
+        [0.0, 0.0],
+        [0.5, 0.56],
+        [1.0, 1.0]
+      ],
+      "green": [
+        [0.0, 0.0],
+        [0.5, 0.46],
+        [1.0, 1.0]
+      ],
+      "blue": [
+        [0.0, 0.0],
+        [0.5, 0.48],
+        [1.0, 1.0]
+      ]
+    },
+    "matte": {
+      "black": 0.1,
+      "white": 0.05,
+      "shadow_desaturation": 0.0
+    },
+    "grain": {
+      "amount": 10.0,
+      "size": 25.0
+    }
+  }
+}

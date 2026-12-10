@@ -1,0 +1,30 @@
+{
+  "kind": "lumina-style",
+  "name": "B&W fine grain",
+  "description": "Crisp black and white with firm contrast, deep blacks, pale skies and fine grain, in the manner of a slow panchromatic film",
+  "look": {
+    "version": 13,
+    "basic": {
+      "contrast": 25.0,
+      "highlights": 0.0,
+      "shadows": 0.0,
+      "whites": 0.0,
+      "blacks": -25.0
+    },
+    "monochrome": {
+      "enabled": true,
+      "red": -10.0,
+      "orange": -5.0,
+      "yellow": 0.0,
+      "green": 0.0,
+      "aqua": 20.0,
+      "blue": 30.0,
+      "purple": 0.0,
+      "magenta": 0.0
+    },
+    "grain": {
+      "amount": 8.0,
+      "size": 20.0
+    }
+  }
+}

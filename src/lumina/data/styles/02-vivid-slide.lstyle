@@ -1,0 +1,84 @@
+{
+  "kind": "lumina-style",
+  "name": "Vivid slide",
+  "description": "Deep blacks and saturated blues and greens, in the manner of a colour slide film",
+  "look": {
+    "version": 13,
+    "basic": {
+      "contrast": 25.0,
+      "highlights": 0.0,
+      "shadows": 0.0,
+      "whites": 0.0,
+      "blacks": -10.0
+    },
+    "colour": {
+      "vibrance": 0.0,
+      "saturation": 15.0
+    },
+    "hsl": {
+      "red": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "orange": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "yellow": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "green": {
+        "hue": 0.0,
+        "saturation": 15.0,
+        "luminance": 0.0
+      },
+      "aqua": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "blue": {
+        "hue": 0.0,
+        "saturation": 15.0,
+        "luminance": 0.0
+      },
+      "purple": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "magenta": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      }
+    },
+    "grading": {
+      "shadows": {
+        "hue": 220.0,
+        "saturation": 6.0,
+        "luminance": 0.0
+      },
+      "midtones": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "highlights": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "blending": 50.0,
+      "balance": 0.0
+    },
+    "grain": {
+      "amount": 8.0,
+      "size": 25.0
+    }
+  }
+}

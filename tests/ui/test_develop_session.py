@@ -1,4 +1,5 @@
 import json
+import os
 
 import numpy as np
 import pytest
@@ -456,4 +457,188 @@ def test_the_previews_are_one_per_style_rendered_at_low_priority_off_the_window_
     # Any other change renders them again
     session.commit(Params(exposure=1.0))
     qtbot.waitUntil(lambda: len(asked) == 2 * len(styles.STYLES), timeout=TIMEOUT)
+    session.set_previews_wanted(False)
+
+
+# The user's own styles, as files (#170)
+
+
+@pytest.fixture
+def folder(session, tmp_path):
+    """The session's styles folder, under tmp_path."""
+    session.styles_folder = tmp_path / "styles"
+    return session.styles_folder
+
+
+def style_file(path, name, contrast, **look):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {
+        "kind": "lumina-style",
+        "name": name,
+        "description": f"{name}'s look",
+        "look": {"version": 13, "basic": {"contrast": contrast}, **look},
+    }
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def reload(session, qtbot):
+    with qtbot.waitSignal(session.style_errors, timeout=TIMEOUT) as errors:
+        session.reload_styles()
+    return errors.args[0]
+
+
+def wait_written(session, qtbot, folder, count):
+    qtbot.waitUntil(
+        lambda: folder.is_dir() and len(list(folder.glob("*.lstyle"))) == count,
+        timeout=TIMEOUT,
+    )
+    reload(session, qtbot)
+
+
+def test_a_style_added_to_the_folder_by_hand_shows_after_a_reload(session, folder, qtbot):
+    assert reload(session, qtbot) == []
+    style_file(folder / "mine.lstyle", "Punchy", 40)
+    (folder / "broken.lstyle").write_text("nope", encoding="utf-8")
+
+    with qtbot.waitSignal(session.styles_changed, timeout=TIMEOUT):
+        session.reload_styles()
+
+    names = [name for name, _description, mine in session.styles() if mine]
+    assert names == ["Punchy"]
+    assert reload(session, qtbot) == [
+        f"{folder / 'broken.lstyle'}: can't be read (Expecting value: line 1 column 1 (char 0))"
+    ]
+    session.apply_style("Punchy")
+    assert session.params.basic.contrast == 40
+    assert session.style_link() == ("Punchy", 1.0)
+
+
+def test_a_style_named_as_a_built_in_one_is_kept_and_marked(session, folder, qtbot):
+    style_file(folder / "faded.lstyle", "Faded", 10)
+    style_file(folder / "faded-2.lstyle", "Faded", 20)
+    reload(session, qtbot)
+
+    names = [name for name, _description, _mine in session.styles()]
+    assert names.count("Faded") == 1
+    assert "Faded (mine)" in names
+    assert "Faded (mine, faded.lstyle)" in names
+    session.apply_style("Faded (mine)")
+    assert session.params.basic.contrast == 20
+
+
+def test_import_copies_a_file_leaving_it_as_it_was(session, folder, qtbot, tmp_path):
+    source = style_file(tmp_path / "elsewhere" / "theirs.json", "Theirs", 15)
+    before = source.read_bytes()
+
+    session.import_styles([source], ask=lambda _name: pytest.fail("no clash"))
+    wait_written(session, qtbot, folder, 1)
+
+    assert source.read_bytes() == before
+    assert [name for name, _d, mine in session.styles() if mine] == ["Theirs"]
+    (copied,) = folder.glob("*.lstyle")
+    assert copied.name == "theirs.lstyle"
+
+
+def test_an_unreadable_import_fails_naming_its_file(session, folder, qtbot, tmp_path):
+    bad = tmp_path / "bad.lstyle"
+    bad.write_text("{", encoding="utf-8")
+
+    with qtbot.waitSignal(session.style_file_failed, timeout=TIMEOUT) as failed:
+        session.import_styles([bad], ask=lambda _name: "keep")
+
+    assert str(bad) in failed.args[0]
+    assert not folder.exists()
+
+
+@pytest.mark.parametrize(
+    "answer, contrasts",
+    [
+        ("replace", [30]),
+        ("keep", [10, 30]),
+        ("skip", [10]),
+    ],
+)
+def test_an_import_with_a_name_taken_asks(session, folder, qtbot, tmp_path, answer, contrasts):
+    style_file(folder / "mine.lstyle", "Mine", 10)
+    reload(session, qtbot)
+    source = style_file(tmp_path / "new.lstyle", "Mine", 30)
+    asked = []
+
+    def ask(name):
+        asked.append(name)
+        return answer
+
+    def found():
+        return sorted(
+            json.loads(p.read_text())["look"]["basic"]["contrast"] for p in folder.glob("*.lstyle")
+        )
+
+    session.import_styles([source], ask=ask)
+    qtbot.waitUntil(lambda: bool(asked), timeout=TIMEOUT)
+    qtbot.waitUntil(lambda: found() == contrasts, timeout=TIMEOUT)
+    qtbot.wait(100)
+
+    assert asked == ["Mine"]
+    assert found() == contrasts
+
+
+def test_the_look_is_saved_as_a_style_without_the_photo_s_own_settings(session, folder, qtbot):
+    session.commit(Params(exposure=1.5, basic=Basic(contrast=25), matte=Matte(black=0.1)))
+
+    session.save_style("Saved", "Soft", ask=lambda _name: pytest.fail("no clash"))
+    wait_written(session, qtbot, folder, 1)
+
+    (path,) = folder.glob("*.lstyle")
+    data = json.loads(path.read_text())
+    assert data["name"] == "Saved" and data["description"] == "Soft"
+    assert set(data["look"]) == {"version", "basic", "matte"}
+    session.commit(Params())
+    session.apply_style("Saved")
+    assert session.params == Params(basic=Basic(contrast=25), matte=Matte(black=0.1))
+
+
+def test_export_never_replaces_a_file_unless_chosen(session, qtbot, tmp_path):
+    target = tmp_path / "out.lstyle"
+    target.write_text("theirs", encoding="utf-8")
+
+    with qtbot.waitSignal(session.style_file_failed, timeout=TIMEOUT) as failed:
+        session.export_style("Sepia", str(target))
+    assert str(target) in failed.args[0]
+    assert target.read_text() == "theirs"
+
+    session.export_style("Sepia", str(target), replace=True)
+    qtbot.waitUntil(lambda: target.read_text() != "theirs", timeout=TIMEOUT)
+    assert json.loads(target.read_text())["name"] == "Sepia"
+
+
+def test_removing_a_style_moves_its_file_to_the_trash(session, folder, qtbot, monkeypatch):
+    path = style_file(folder / "mine.lstyle", "Mine", 10)
+    reload(session, qtbot)
+    trashed = []
+
+    def to_trash(name):
+        trashed.append(name)
+        os.rename(name, name + ".trashed")
+        return True, name + ".trashed"
+
+    monkeypatch.setattr(develop.QFile, "moveToTrash", to_trash)
+    with qtbot.waitSignal(session.styles_changed, timeout=TIMEOUT):
+        session.remove_style("Mine")
+
+    assert trashed == [str(path)]
+    assert not any(mine for _n, _d, mine in session.styles())
+    # A built-in style is never removed
+    session.remove_style("Sepia")
+    assert len(trashed) == 1
+
+
+def test_the_previews_include_the_user_s_styles(session, folder, qtbot):
+    style_file(folder / "mine.lstyle", "Mine", 10)
+    reload(session, qtbot)
+    ready = {}
+    session.style_preview_ready.connect(lambda name, image: ready.setdefault(name, image))
+
+    session.set_previews_wanted(True)
+    qtbot.waitUntil(lambda: "Mine" in ready, timeout=TIMEOUT)
     session.set_previews_wanted(False)

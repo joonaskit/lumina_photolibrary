@@ -1,0 +1,76 @@
+{
+  "kind": "lumina-style",
+  "name": "Cinematic teal and orange",
+  "description": "Teal shadows and warm highlights, as graded for film",
+  "look": {
+    "version": 13,
+    "basic": {
+      "contrast": 10.0,
+      "highlights": 0.0,
+      "shadows": 0.0,
+      "whites": 0.0,
+      "blacks": 0.0
+    },
+    "hsl": {
+      "red": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "orange": {
+        "hue": 0.0,
+        "saturation": 10.0,
+        "luminance": 0.0
+      },
+      "yellow": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "green": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "aqua": {
+        "hue": 15.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "blue": {
+        "hue": -15.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "purple": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "magenta": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      }
+    },
+    "grading": {
+      "shadows": {
+        "hue": 190.0,
+        "saturation": 25.0,
+        "luminance": 0.0
+      },
+      "midtones": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "highlights": {
+        "hue": 35.0,
+        "saturation": 20.0,
+        "luminance": 0.0
+      },
+      "blending": 50.0,
+      "balance": -20.0
+    }
+  }
+}

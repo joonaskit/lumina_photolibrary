@@ -6,6 +6,7 @@ whole photo is shown and the crop is a frame over it, with handles at its corner
 and edges; dragging inside it moves it.
 """
 
+import os
 from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -94,6 +96,7 @@ from lumina.ui.lens_dialog import LensDialog
 from lumina.ui.masks_panel import MasksPanel
 from lumina.ui.preset_dialog import PresetDialog
 from lumina.ui.ratio_dialog import RatioDialog
+from lumina.ui.style_dialog import StyleDialog, ask_on_clash
 
 PANEL_WIDTH = 320
 # The handles' size and how near the pointer must be to take one, unscaled
@@ -257,6 +260,8 @@ class _Section(QWidget):
 
 # Set on a style's item in the grid once its preview has come
 _PREVIEW_ROLE = Qt.ItemDataRole.UserRole + 1
+# On a style's item: whether it is one of the user's own (#170)
+_MINE_ROLE = Qt.ItemDataRole.UserRole + 2
 
 
 class _StyleGrid(QListWidget):
@@ -798,6 +803,11 @@ class DevelopView(QWidget):
         session.service.presets_changed.connect(self._refresh_presets)
         session.style_linked.connect(self._show_style_link)
         session.style_preview_ready.connect(self.style_grid.set_preview)
+        session.styles_changed.connect(self._fill_style_grid)
+        session.style_errors.connect(self._show_style_errors)
+        session.style_file_failed.connect(
+            lambda message: QMessageBox.warning(self, "Styles", message)
+        )
         self._sections["presets"].toggled.connect(lambda _collapsed: self._want_previews())
         self._refresh_presets()
         self._show_style_link(session.style_link())
@@ -1238,18 +1248,30 @@ class DevelopView(QWidget):
         layout.addLayout(row)
 
         layout = self._begin(root, "presets", "PRESETS")
-        # The built-in styles on the photo (#163)
+        # The styles on the photo (#163): the built-in ones, then the user's own (#170)
         self.style_grid = _StyleGrid()
-        for name, description in self.session.styles():
-            item = QListWidgetItem(name)
-            item.setData(Qt.ItemDataRole.UserRole, name)
-            item.setToolTip(description)
-            item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-            self.style_grid.addItem(item)
+        self._fill_style_grid()
         self.style_grid.hovered.connect(self.session.hover_style)
         self.style_grid.chosen.connect(self.session.apply_style)
+        self.style_grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.style_grid.customContextMenuRequested.connect(self._style_menu)
         style.follow_density(self.style_grid, self.style_grid.fit)
         layout.addWidget(self.style_grid)
+        # The user's style files that can't be read, named in the tooltip
+        self.style_errors = QLabel()
+        self.style_errors.setWordWrap(True)
+        self.style_errors.hide()
+        layout.addWidget(self.style_errors)
+        row = QHBoxLayout()
+        self.import_style_button = QPushButton("Import Style…")
+        self.import_style_button.setToolTip("Add style files to your styles")
+        self.import_style_button.clicked.connect(self.import_styles)
+        self.save_style_button = QPushButton("Save as Style…")
+        self.save_style_button.setToolTip("Keep the look of this edit as a style of your own")
+        self.save_style_button.clicked.connect(self.save_style)
+        row.addWidget(self.import_style_button)
+        row.addWidget(self.save_style_button)
+        layout.addLayout(row)
         # How much of the style last applied, while no other change has been made
         self.style_amount = ValueSlider("Amount", 0, 100, 100, step=1, decimals=0, unit=" %")
         self.style_amount.moved.connect(
@@ -1906,10 +1928,81 @@ class DevelopView(QWidget):
             slider.setToolTip(f"How much of “{name}”, from the edit before it to all of it")
 
     def _want_previews(self):
-        """The styles' previews are rendered while the Presets section shows them."""
+        """The styles' previews are rendered while the Presets section shows them. As it
+        opens, the user's styles folder is read again, for files added there by hand."""
         section = self._sections["presets"]
         hidden = "presets" in settings.hidden_sections()
-        self.session.set_previews_wanted(not section.collapsed and not hidden)
+        shown = not section.collapsed and not hidden
+        if shown:
+            self.session.reload_styles()
+        self.session.set_previews_wanted(shown)
+
+    def _fill_style_grid(self):
+        """The grid: a cell per style, built-in first, then the user's own."""
+        grid = self.style_grid
+        grid.clear()
+        for name, description, mine in self.session.styles():
+            item = QListWidgetItem(name)
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            item.setData(_MINE_ROLE, mine)
+            if mine:
+                description = f"{description}\n\nYour style" if description else "Your style"
+            item.setToolTip(description)
+            item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+            grid.addItem(item)
+        grid.fit()
+
+    def _show_style_errors(self, errors):
+        label = self.style_errors
+        label.setVisible(bool(errors))
+        if errors:
+            count = len(errors)
+            label.setText(f"{count} style file{'s' if count > 1 else ''} can't be read")
+            label.setToolTip("\n".join(errors))
+
+    def _style_menu(self, point):
+        item = self.style_grid.itemAt(point)
+        if item is None:
+            return
+        menu = self.style_menu(item)
+        menu.exec(self.style_grid.viewport().mapToGlobal(point))
+        menu.deleteLater()
+
+    def style_menu(self, item):
+        """A style's menu: Export for any, Remove for one of the user's own."""
+        name = item.data(Qt.ItemDataRole.UserRole)
+        menu = QMenu(self)
+        menu.addAction("Export…", lambda: self.export_style(name))
+        if item.data(_MINE_ROLE):
+            menu.addAction("Remove", lambda: self.remove_style(name))
+        return menu
+
+    def import_styles(self):
+        paths, _filter = QFileDialog.getOpenFileNames(
+            self, "Import Styles", "", "Lumina styles (*.lstyle *.json);;All files (*)"
+        )
+        if paths:
+            self.session.import_styles(paths, ask_on_clash(self))
+
+    def save_style(self):
+        dialog = StyleDialog(self.session.user_style_names(), self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.session.save_style(dialog.name(), dialog.description(), ask_on_clash(self))
+
+    def export_style(self, name):
+        # The file dialog asks before a file there is replaced: then it may be
+        path, _filter = QFileDialog.getSaveFileName(
+            self, "Export Style", f"{name}.lstyle", "Lumina styles (*.lstyle)"
+        )
+        if path:
+            self.session.export_style(name, path, replace=os.path.exists(path))
+
+    def remove_style(self, name):
+        answer = QMessageBox.question(
+            self, "Remove Style", f"Move the style “{name}” to the trash?"
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.session.remove_style(name)
 
     def _on_preset_chosen(self, index):
         name = self.presets.itemData(index)

@@ -1,0 +1,102 @@
+{
+  "kind": "lumina-style",
+  "name": "Warm portrait film",
+  "description": "Soft contrast, lifted blacks and warm, gentle skin tones, in the manner of a portrait colour negative film",
+  "look": {
+    "version": 13,
+    "colour": {
+      "vibrance": -10.0,
+      "saturation": 0.0
+    },
+    "hsl": {
+      "red": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "orange": {
+        "hue": 0.0,
+        "saturation": -10.0,
+        "luminance": 10.0
+      },
+      "yellow": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "green": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "aqua": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "blue": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "purple": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "magenta": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      }
+    },
+    "grading": {
+      "shadows": {
+        "hue": 190.0,
+        "saturation": 8.0,
+        "luminance": 0.0
+      },
+      "midtones": {
+        "hue": 0.0,
+        "saturation": 0.0,
+        "luminance": 0.0
+      },
+      "highlights": {
+        "hue": 40.0,
+        "saturation": 10.0,
+        "luminance": 0.0
+      },
+      "blending": 50.0,
+      "balance": 0.0
+    },
+    "curves": {
+      "rgb": [
+        [0.0, 0.05],
+        [0.25, 0.24],
+        [0.75, 0.78],
+        [1.0, 0.97]
+      ],
+      "red": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ],
+      "green": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ],
+      "blue": [
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ]
+    },
+    "matte": {
+      "black": 0.08,
+      "white": 0.0,
+      "shadow_desaturation": 0.0
+    },
+    "grain": {
+      "amount": 15.0,
+      "size": 25.0
+    }
+  }
+}

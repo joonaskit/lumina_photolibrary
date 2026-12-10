@@ -1,3 +1,4 @@
+import json
 import os
 
 import pytest
@@ -31,6 +32,7 @@ from lumina.ui.export_dialog import ExportDialog
 from lumina.ui.main_window import MainWindow
 from lumina.ui.preset_dialog import PresetDialog
 from lumina.ui.ratio_dialog import RatioDialog
+from lumina.ui.style_dialog import StyleDialog
 
 
 @pytest.fixture
@@ -1438,7 +1440,7 @@ def test_the_styles_are_in_the_grid_and_the_presets_alone_in_the_combo(qtbot, wi
     assert combo.isEnabled()
     grid = window.develop.style_grid
     names = [grid.item(row).text() for row in range(grid.count())]
-    assert names == [name for name, _description in window.session.styles()]
+    assert names == [name for name, _description, _mine in window.session.styles()]
     assert "Black and white" in grid.item_of("B&W neutral").toolTip()
     settled(qtbot, window)
 
@@ -1536,4 +1538,101 @@ def test_no_previews_are_rendered_while_the_presets_are_folded(qtbot, window):
     assert not window.session._previews_wanted
     develop._sections["presets"].set_collapsed(False)
     assert window.session._previews_wanted
+    settled(qtbot, window)
+
+
+# The user's own styles, as files (#170)
+
+
+def user_style(folder, name, contrast):
+    folder.mkdir(parents=True, exist_ok=True)
+    data = {
+        "kind": "lumina-style",
+        "name": name,
+        "description": "",
+        "look": {"version": 13, "basic": {"contrast": contrast}},
+    }
+    path = folder / f"{name.lower()}.lstyle"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_opening_the_presets_shows_styles_added_by_hand_and_names_broken_ones(
+    qtbot, window, tmp_path
+):
+    develop = window.develop
+    folder = window.session.styles_folder = tmp_path / "styles"
+    develop._sections["presets"].set_collapsed(True)
+    open_editor(qtbot, window)
+    user_style(folder, "Punchy", 40)
+    (folder / "broken.lstyle").write_text("nope", encoding="utf-8")
+
+    develop._sections["presets"].set_collapsed(False)
+    grid = develop.style_grid
+    qtbot.waitUntil(lambda: grid.item_of("Punchy") is not None, timeout=TIMEOUT)
+
+    assert grid.item(grid.count() - 1).text() == "Punchy"
+    assert "Your style" in grid.item_of("Punchy").toolTip()
+    qtbot.waitUntil(lambda: develop.style_errors.isVisible(), timeout=TIMEOUT)
+    assert develop.style_errors.text() == "1 style file can't be read"
+    assert "broken.lstyle" in develop.style_errors.toolTip()
+    grid.itemClicked.emit(grid.item_of("Punchy"))
+    assert window.session.params.basic.contrast == 40
+    settled(qtbot, window)
+
+
+def test_the_look_is_saved_as_a_style_from_the_dialog(qtbot, window, tmp_path, monkeypatch):
+    folder = window.session.styles_folder = tmp_path / "styles"
+    open_editor(qtbot, window)
+    window.session.commit(Params(exposure=1.0, basic=Basic(contrast=-20)))
+
+    def fill_in(dialog):
+        dialog._name.setText("Flat")
+        dialog._description.setText("Low contrast")
+        dialog.accept()
+        return dialog.result()
+
+    monkeypatch.setattr(StyleDialog, "exec", fill_in)
+    window.develop.save_style_button.click()
+    grid = window.develop.style_grid
+    qtbot.waitUntil(lambda: grid.item_of("Flat") is not None, timeout=TIMEOUT)
+
+    assert [p.name for p in folder.iterdir()] == ["flat.lstyle"]
+    assert grid.item_of("Flat").toolTip() == "Low contrast\n\nYour style"
+    settled(qtbot, window)
+
+
+def test_the_style_dialog_needs_a_name_and_says_when_it_is_taken(qtbot):
+    dialog = StyleDialog({"Mine"})
+    qtbot.addWidget(dialog)
+    save = dialog._buttons.button(dialog._buttons.StandardButton.Save)
+    assert not save.isEnabled()
+    dialog._name.setText("Mine")
+    assert save.isEnabled() and "replace" in dialog._note.text()
+    dialog._name.setText("Other")
+    assert dialog._note.text() == ""
+
+
+def test_a_style_s_menu_exports_any_and_removes_only_the_user_s(
+    qtbot, window, tmp_path, monkeypatch
+):
+    folder = window.session.styles_folder = tmp_path / "styles"
+    user_style(folder, "Mine", 10)
+    open_editor(qtbot, window)
+    window.session.reload_styles()
+    grid = window.develop.style_grid
+    qtbot.waitUntil(lambda: grid.item_of("Mine") is not None, timeout=TIMEOUT)
+    menus = [
+        [action.text() for action in window.develop.style_menu(grid.item_of(name)).actions()]
+        for name in ("Sepia", "Mine")
+    ]
+    assert menus == [["Export…"], ["Export…", "Remove"]]
+
+    target = tmp_path / "shared.lstyle"
+    monkeypatch.setattr(
+        develop_view.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(target), "")
+    )
+    window.develop.export_style("Sepia")
+    qtbot.waitUntil(target.exists, timeout=TIMEOUT)
+    assert json.loads(target.read_text())["name"] == "Sepia"
     settled(qtbot, window)
