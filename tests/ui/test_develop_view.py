@@ -1141,7 +1141,7 @@ def test_the_panel_follows_the_stored_order_and_hidden_sections(qtbot, window):
     order = panel_order(view)
     # Unknown names go, the ones left out come back at their place in the default order
     # A section left out follows the one before it in the default order
-    assert order[:4] == ["presets", "profile", "matte", "effects"]
+    assert order[:5] == ["presets", "profile", "matte", "vignette", "grain"]
     assert order.index("curve") == order.index("light") + 1
     assert order.index("presence") == order.index("curve") + 1
     assert "bogus" not in order and len(order) == len(develop_view.SECTION_NAMES)
@@ -1175,12 +1175,27 @@ def test_a_section_folds_and_the_fold_is_remembered(qtbot, window):
     assert not section.collapsed
     assert settings.collapsed_sections() == set()
 
-    settings.set_collapsed_sections(["effects", "hsl"])
+    settings.set_collapsed_sections(["grain", "hsl"])
     view.arrange()
-    assert view._sections["effects"].collapsed and view._sections["hsl"].collapsed
+    assert view._sections["grain"].collapsed and view._sections["hsl"].collapsed
     assert not view._sections["matte"].collapsed
     # Applying what is stored does not rewrite it
-    assert settings.collapsed_sections() == {"effects", "hsl"}
+    assert settings.collapsed_sections() == {"grain", "hsl"}
+
+
+def test_the_old_effects_section_becomes_vignette_and_grain(qtbot, window):
+    # Before vignette and grain had a section each, they shared one named "effects"
+    view = window.develop
+    settings.set_develop_order(["matte", "effects", "light"])
+    settings.set_hidden_sections(["effects"])
+    settings.set_collapsed_sections(["effects"])
+    view.arrange()
+    order = panel_order(view)
+    assert order.index("vignette") == order.index("matte") + 1
+    assert order.index("grain") == order.index("vignette") + 1
+    assert order.index("light") > order.index("grain")
+    assert settings.hidden_sections() == {"vignette", "grain"}
+    assert view._sections["grain"].isHidden() and view._sections["vignette"].collapsed
 
 
 def test_merged_order_puts_a_new_section_at_its_place():

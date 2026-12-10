@@ -259,9 +259,19 @@ def merged_order(stored, default):
     return order
 
 
+# Sections that were split or renamed: a stored name becomes these, in its place
+_RENAMED_SECTIONS = {"effects": ("vignette", "grain")}
+
+
 def _names(key):
     value = _settings().value(key)
-    return [name for name in value.split(",") if name] if isinstance(value, str) else []
+    if not isinstance(value, str):
+        return []
+    names = []
+    for name in value.split(","):
+        if name:
+            names.extend(_RENAMED_SECTIONS.get(name, (name,)))
+    return names
 
 
 def develop_order(default):
