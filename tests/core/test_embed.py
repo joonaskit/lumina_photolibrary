@@ -2,6 +2,7 @@
 `$LUMINA_MODELS` names a models folder that has it (as `$XDG_DATA_HOME/lumina/models`
 does once the app downloaded it). Without it those tests skip, as on CI."""
 
+import json
 import os
 
 import numpy as np
@@ -16,16 +17,36 @@ from lumina.core.errors import PhotoError
 @pytest.fixture
 def tiny_tokenizer(tmp_path):
     """An encoder whose tokenizer knows six words and adds <eos>, as SigLIP 2's does."""
-    from tokenizers import Tokenizer, pre_tokenizers, processors
-    from tokenizers import models as token_models
-
-    vocabulary = {"<pad>": 0, "<eos>": 1, "<unk>": 3, "a": 4, "red": 5, "photo": 6}
-    tokenizer = Tokenizer(token_models.WordLevel(vocabulary, unk_token="<unk>"))
-    tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
-    tokenizer.post_processor = processors.TemplateProcessing(
-        single="$A <eos>", special_tokens=[("<eos>", 1)]
-    )
-    tokenizer.save(str(tmp_path / "tokenizer.json"))
+    # The file itself, not made with the library: 0.x and 1.x build one differently, and
+    # both have to read the 0.x format the model's file is in
+    eos = {"id": 1, "content": "<eos>", "special": True, "normalized": False}
+    written = {
+        "version": "1.0",
+        "truncation": None,
+        "padding": None,
+        "added_tokens": [eos | {"single_word": False, "lstrip": False, "rstrip": False}],
+        "normalizer": None,
+        "pre_tokenizer": {"type": "Whitespace"},
+        "post_processor": {
+            "type": "TemplateProcessing",
+            "single": [
+                {"Sequence": {"id": "A", "type_id": 0}},
+                {"SpecialToken": {"id": "<eos>", "type_id": 0}},
+            ],
+            "pair": [
+                {"Sequence": {"id": "A", "type_id": 0}},
+                {"Sequence": {"id": "B", "type_id": 1}},
+            ],
+            "special_tokens": {"<eos>": {"id": "<eos>", "ids": [1], "tokens": ["<eos>"]}},
+        },
+        "decoder": None,
+        "model": {
+            "type": "WordLevel",
+            "vocab": {"<pad>": 0, "<eos>": 1, "<unk>": 3, "a": 4, "red": 5, "photo": 6},
+            "unk_token": "<unk>",
+        },
+    }
+    (tmp_path / "tokenizer.json").write_text(json.dumps(written), encoding="utf-8")
     return embed.Encoder(str(tmp_path))
 
 

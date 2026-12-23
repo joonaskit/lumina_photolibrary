@@ -93,7 +93,9 @@ class Encoder:
     def _load_tokenizer(self):
         from tokenizers import Tokenizer
 
-        self._tokenizer = Tokenizer.from_file(os.path.join(self.folder, "tokenizer.json"))
+        tokenizer = Tokenizer.from_file(os.path.join(self.folder, "tokenizer.json"))
+        # From 1.0 on what is loaded can only be edited, and a compiled one encodes
+        self._tokenizer = tokenizer.compile() if hasattr(tokenizer, "compile") else tokenizer
         return self._tokenizer
 
     def _session(self, name):
