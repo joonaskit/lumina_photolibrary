@@ -526,6 +526,7 @@ class MainWindow(QMainWindow):
         sidebar.rename_keyword_requested.connect(self.keywording.rename_keyword)
         sidebar.delete_keyword_requested.connect(self.keywording.delete_keyword)
         self.filters.changed.connect(browser.apply_filter)
+        model.counts_changed.connect(self.filters.set_counts)
         self.filters.keyword_changed.connect(self.keywording.set_keyword_filter)
         self.filters.save_requested.connect(lambda: self.collecting.new_smart_collection())
         self.filters.flag_changed.connect(browser.set_flag_filter)

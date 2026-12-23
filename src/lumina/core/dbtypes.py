@@ -102,6 +102,9 @@ class PhotoRow:
     # When the photo came into the library (`photos.added_at`), and its file's size
     added: float = 0.0
     size: int = 0
+    # The camera and the lens, as the filters name them, or None
+    model: str | None = None
+    lens: str | None = None
 
 
 @dataclass(frozen=True)

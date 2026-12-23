@@ -1,12 +1,15 @@
 """A library of 100,000 photos: what the window does on its own thread stays short."""
 
 import json
+import threading
 import time
 
 import pytest
+from conftest import TIMEOUT
 
 from lumina.core import db as dbm
 from lumina.core.edit.params import Params
+from lumina.qt_models import filtering, workers
 from lumina.qt_models.library_model import LibraryModel
 
 ROWS = 100_000
@@ -92,3 +95,33 @@ def test_a_new_order_of_a_big_library_is_sorted_off_the_window_thread(big, qtbot
     assert model.name(0) == first
     qtbot.waitUntil(lambda: model.name(0) == f"{ROWS - 1:07}.jpg", timeout=10_000)
     assert model.rowCount() == ROWS
+
+
+def test_the_filters_of_a_big_library_are_counted_on_a_worker(big, qtbot, monkeypatch):
+    service, _ids = big
+    model = LibraryModel(service)
+    submitted = []
+    submit = workers.submit
+
+    def watched(fn, *args, **kwargs):
+        submitted.append(fn)
+        return submit(fn, *args, **kwargs)
+
+    monkeypatch.setattr(workers, "submit", watched)
+    monkeypatch.setattr(filtering, "count", _counted(filtering.count, threads := []))
+    rows = service.db.photos()
+
+    with qtbot.waitSignal(model.counts_changed, timeout=TIMEOUT) as told:
+        model._loaded(model._generation, rows, True)
+
+    assert filtering.count in submitted
+    assert threads and threading.main_thread() not in threads
+    assert told.args[0]["camera"] == {None: ROWS, "90D": ROWS}
+
+
+def _counted(count, threads):
+    def counted(*args):
+        threads.append(threading.current_thread())
+        return count(*args)
+
+    return counted

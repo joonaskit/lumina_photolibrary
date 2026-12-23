@@ -10,11 +10,15 @@ With a search (a text, or "like this photo"), the same rows are shown ranked by 
 SearchService, best first, and only those that match. The search is run again when
 the rows are read again and while indexing makes more photos findable.
 
-Flags (thumbs up or down), ratings (stars) and keywords narrow what is shown here, not in the
-query, so that flagging and rating are instant and a photo flagged or rated out of the
-view stays until the user moves on (`settle`): a photo given a thumbs down while
-thumbs-down photos are hidden does not vanish under the pointer. Changes of either can
-be undone, in one order, for any photo, also one no longer shown.
+Year, camera, lens, flags (thumbs up or down), ratings (stars) and keywords narrow what
+is shown here, not in the query, so that flagging and rating are instant and a photo
+flagged or rated out of the view stays until the user moves on (`settle`): a photo given
+a thumbs down while thumbs-down photos are hidden does not vanish under the pointer.
+Changes of flags, ratings and keywords can be undone, in one order, for any photo, also
+one no longer shown.
+
+How many cells each choice of each filter would show is counted on a worker
+(filtering.py) whenever what is shown may have changed (`counts_changed`).
 """
 
 import json
@@ -29,7 +33,17 @@ from lumina.core import db as dbm
 from lumina.core import keywords as keywordm
 from lumina.core import order, sharpness
 from lumina.core.dbtypes import BY_TIME
-from lumina.qt_models import workers
+from lumina.qt_models import filtering, workers
+
+# With BLURRY and UNEDITED, the filters' values for those who set them
+from lumina.qt_models.filtering import (  # noqa: F401
+    BLURRY,
+    EDITED,
+    MERGED,
+    NOT_MERGED,
+    NOT_RATED,
+    UNEDITED,
+)
 from lumina.qt_models.thumbnails import Thumbnails
 
 PATH_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -57,7 +71,7 @@ DERIVED_ROLE = Qt.ItemDataRole.UserRole + 11
 PHOTOS_MIME = "application/x-lumina-photos"
 
 # What becomes of thumbs-down photos when no flag filter is chosen
-SHOW, DIM, HIDE = "show", "dim", "hide"
+SHOW, DIM, HIDE = "show", "dim", filtering.HIDE
 
 # While indexing, a search is run again at most this often, in seconds
 _RESEARCH_EVERY = 3.0
@@ -68,17 +82,7 @@ _EDITS_IN_PLACE = 50
 # The service's methods that read and write a field of many photos
 _READ = {"flag": "flags", "rating": "ratings", "keywords": "photo_keywords"}
 _WRITE = {"flag": "set_flags", "rating": "set_ratings", "keywords": "set_photo_keywords"}
-# The rating filter's "no stars": any other value is that many stars or more
-NOT_RATED = 0
 STARS = (1, 2, 3, 4, 5)
-
-# The edit filter: only photos with an edit (of their own, not a virtual copy's), or
-# only those without
-EDITED, UNEDITED = "edited", "unedited"
-# The merge filter: any merge (HDR or panorama), or no merge; dbm.HDR or dbm.PANORAMA for
-# that kind only. A virtual copy of a merge is that merge.
-MERGED, NOT_MERGED = "merged", "not_merged"
-BLURRY = "blurry"
 
 TEXT, SIMILAR = "text", "similar"
 
@@ -101,6 +105,8 @@ class LibraryModel(QAbstractListModel):
     search_changed = Signal()
     # Flags or ratings were set, undone or redone: what can be undone changed
     flags_changed = Signal()
+    # {filter: {choice: cells the grid would show with it}}, as filtering.count gives
+    counts_changed = Signal(object)
 
     def __init__(self, service, search=None, parent=None):
         super().__init__(parent)
@@ -108,6 +114,9 @@ class LibraryModel(QAbstractListModel):
         self.search_service = search
         self.filter = dbm.Filter()
         self.search = None
+        # (year, camera, lens) to show only, each None for any
+        self.shot_filter = (None, None, None)
+        self._counting = workers.Coalescing()
         # A flag to show only, or None for any
         self.flag_filter = None
         # EDITED or UNEDITED to show only those, or None for any
@@ -221,6 +230,7 @@ class LibraryModel(QAbstractListModel):
             if shown is not None:
                 self._rows[shown] = new
                 self.dataChanged.emit(self.index(shown), self.index(shown))
+        self._recount()
 
     # Searching
 
@@ -459,6 +469,14 @@ class LibraryModel(QAbstractListModel):
             return photo.rating == 0
         return photo.rating >= self.rating_filter
 
+    def _shot_passes(self, photo):
+        year, camera, lens = self.shot_filter
+        return (
+            (year is None or photo.taken[:4] == year)
+            and (camera is None or photo.model == camera)
+            and (lens is None or photo.lens == lens)
+        )
+
     def _keyword_passes(self, photo):
         if self.keyword_filter is None:
             return True
@@ -471,7 +489,8 @@ class LibraryModel(QAbstractListModel):
 
     def _kept_passes(self, photo):
         return (
-            self._edit_passes(photo)
+            self._shot_passes(photo)
+            and self._edit_passes(photo)
             and self._merge_passes(photo)
             and self._rating_passes(photo)
             and self._keyword_passes(photo)
@@ -488,6 +507,10 @@ class LibraryModel(QAbstractListModel):
         return not (self.rejected == HIDE and photo.flag == dbm.REJECTED)
 
     def _show(self, rows, reset):
+        self._replace_rows(rows, reset)
+        self._recount()
+
+    def _replace_rows(self, rows, reset):
         old = [(photo.id, photo.copy) for photo in self._rows]
         new = [(photo.id, photo.copy) for photo in rows]
         if reset:
@@ -527,6 +550,61 @@ class LibraryModel(QAbstractListModel):
             self.endResetModel()
             self.refreshed.emit()
 
+    # The counts of the filters' choices
+
+    def _recount(self):
+        """Count again on a worker; asked while it counts, once more when it ends."""
+        if not self._counting.begin():
+            return
+        arguments = self._count_arguments()
+
+        def done(counts):
+            again = self._counting.end()
+            self.counts_changed.emit(counts)
+            if again:
+                self._recount()
+
+        def failed(_error):
+            if self._counting.end():
+                self._recount()
+
+        workers.submit(
+            filtering.count,
+            *arguments,
+            on_done=done,
+            on_error=failed,
+            owner=self,
+            lane=workers.IO,
+        )
+
+    def _count_arguments(self):
+        """What filtering.count takes, copied: the rows change on this thread meanwhile."""
+        if self._ranked is None:
+            photos = list(self._all)
+        else:
+            photos = [self._all[self._positions[i]] for i in self._ranked if i in self._positions]
+        year, camera, lens = self.shot_filter
+        chosen = {
+            "year": year,
+            "camera": camera,
+            "lens": lens,
+            "flag": self.flag_filter,
+            "rating": self.rating_filter,
+            "edit": self.edit_filter,
+            "merge": self.merge_filter,
+            "sharpness": self.sharpness_filter,
+            "keyword": self.keyword_filter,
+        }
+
+        return (
+            photos,
+            dict(self._stacks),
+            set(self._copies_open),
+            dict(self.service.keyword_paths),
+            chosen,
+            self.rejected,
+        )
+
     def _set_rows(self, rows):
         self._rows = list(rows)
         self._index = {}
@@ -542,6 +620,17 @@ class LibraryModel(QAbstractListModel):
         if on != self._loading:
             self._loading = on
             self.loading_changed.emit(on)
+
+    # Year, camera and lens
+
+    def set_shot_filter(self, year, camera, lens):
+        """Show only the photos of this year, camera and lens, each None for any."""
+        if (year, camera, lens) == self.shot_filter:
+            return False
+        self.shot_filter = (year, camera, lens)
+        self._kept.clear()
+        self._show(self._compose(), reset=False)
+        return True
 
     # Flags
 
@@ -798,8 +887,11 @@ class LibraryModel(QAbstractListModel):
         return 0 if parent.isValid() else len(self._rows)
 
     def photo_rows(self):
-        """Every photo the filter shows, folded away by a collapsed stack or not."""
-        return list(self._all)
+        """Every photo of the filter and of the year, camera and lens chosen, folded away
+        by a collapsed stack or not."""
+        if self.shot_filter == (None, None, None):
+            return list(self._all)
+        return [photo for photo in self._all if self._shot_passes(photo)]
 
     def photo_id(self, row):
         return self._rows[row].id

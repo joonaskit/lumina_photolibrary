@@ -149,13 +149,13 @@ class Browser(QObject):
         collection = self.sidebar.current_collection()
         shown = Filter(
             self.sidebar.current_folder(),
-            year,
-            camera,
-            lens,
-            collection[0] if collection is not None and not collection[1] else None,
-            self.sidebar.current_import(),
-            self.sidebar.current_time_ranges(),
+            collection_id=collection[0] if collection is not None and not collection[1] else None,
+            import_job=self.sidebar.current_import(),
+            time_ranges=self.sidebar.current_time_ranges(),
         )
+        # Narrowed by the model, not the query, so that every choice can be counted
+        if self.model.set_shot_filter(year, camera, lens):
+            self.nav.status_changed.emit()
         if shown != self.model.filter or self.model.rowCount() == 0:
             self.model.set_filter(shown)
         self.update_title()
@@ -216,6 +216,7 @@ class Browser(QObject):
             and self.sidebar.current_import() is None
             and not self.sidebar.current_time_ranges()
             and self.model.filter == self.model.filter.__class__()
+            and self.model.shot_filter == (None, None, None)
         )
 
     # The title
