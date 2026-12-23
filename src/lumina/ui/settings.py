@@ -1,9 +1,12 @@
 """What the app remembers between runs, in QSettings under the app's name."""
 
+import json
+
 from PySide6.QtCore import QSettings
 
 from lumina import APP_ID
 from lumina.core.dbtypes import BY_TIME, SORT_KEYS
+from lumina.core.edit.export_options import ExportOptions, is_built_in
 from lumina.integration import appearance
 
 
@@ -51,6 +54,50 @@ def export_choices():
 
 def set_export_choices(choices):
     _settings().setValue("export/choices", choices)
+
+
+def _stored_export_presets():
+    """{name: its options as they were written}. Kept as one JSON string, so numbers and
+    None come back as they were, whatever the settings file's format."""
+    try:
+        stored = json.loads(_settings().value("export/presets") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(stored, dict):
+        return {}
+    return {name: options for name, options in stored.items() if isinstance(options, dict)}
+
+
+def export_presets():
+    """The export presets the user saved, {name: ExportOptions} by name."""
+    stored = _stored_export_presets()
+    return {name: ExportOptions.from_dict(stored[name]) for name in sorted(stored, key=_by_name)}
+
+
+def _by_name(name):
+    return name.casefold(), name
+
+
+def save_export_preset(name, options):
+    """Keep `options` as the preset `name`, in place of one of that name in any case."""
+    if is_built_in(name):
+        raise ValueError(f"“{name}” comes with Lumina and can't be changed")
+    # The others are written back as they were, not as this version reads them
+    kept = {
+        other: written
+        for other, written in _stored_export_presets().items()
+        if other.casefold() != name.casefold()
+    }
+    kept[name] = options.to_dict()
+    _settings().setValue("export/presets", json.dumps(kept))
+
+
+def delete_export_preset(name):
+    if is_built_in(name):
+        raise ValueError(f"“{name}” comes with Lumina and can't be deleted")
+    kept = _stored_export_presets()
+    kept.pop(name, None)
+    _settings().setValue("export/presets", json.dumps(kept))
 
 
 def preset_sections():

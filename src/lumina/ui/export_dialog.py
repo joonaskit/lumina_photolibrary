@@ -10,14 +10,22 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QInputDialog,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from lumina.core.edit.export_options import FORMATS, ExportOptions, suggested_name
+from lumina.core.edit.export_options import (
+    BUILT_IN_PRESETS,
+    FORMATS,
+    ExportOptions,
+    is_built_in,
+    suggested_name,
+)
 from lumina.integration import style
 from lumina.ui import settings
 
@@ -38,6 +46,22 @@ class ExportDialog(QDialog):
         form = QFormLayout()
         form.setSpacing(style.px(10))
         layout.addLayout(form)
+
+        # What is written, not where: the folder, the name and Replace are not in a preset
+        preset = QWidget()
+        preset_row = QHBoxLayout(preset)
+        preset_row.setContentsMargins(0, 0, 0, 0)
+        self.preset = QComboBox()
+        self.save_preset_button = QPushButton("Save Preset…")
+        self.save_preset_button.setAutoDefault(False)
+        self.save_preset_button.clicked.connect(self.save_preset)
+        self.delete_preset_button = QPushButton("Delete")
+        self.delete_preset_button.setAutoDefault(False)
+        self.delete_preset_button.clicked.connect(self.delete_preset)
+        preset_row.addWidget(self.preset, 1)
+        preset_row.addWidget(self.save_preset_button)
+        preset_row.addWidget(self.delete_preset_button)
+        form.addRow("Preset", preset)
 
         self.format = QComboBox()
         for key, name in _FORMAT_NAMES:
@@ -106,6 +130,93 @@ class ExportDialog(QDialog):
         self.folder.textChanged.connect(lambda _t: self._suggest_name())
         self._on_format()
 
+        self._filling = False
+        self._fill_presets(choices.get("preset"))
+        self.preset.currentIndexChanged.connect(self._on_preset)
+        self.format.currentIndexChanged.connect(self._show_preset)
+        self.bits.currentIndexChanged.connect(self._show_preset)
+        self.quality.valueChanged.connect(self._show_preset)
+        self.size_mode.currentIndexChanged.connect(self._show_preset)
+        self.long_side.valueChanged.connect(self._show_preset)
+
+    def _fill_presets(self, name=None):
+        """The presets there are, showing `name` if the controls are still as it says."""
+        self._presets = BUILT_IN_PRESETS | settings.export_presets()
+        blocked = self.preset.blockSignals(True)
+        self.preset.clear()
+        # Shown when the controls are as no preset says; there is nothing to choose in it
+        self.preset.addItem("Custom", None)
+        self.preset.model().item(0).setEnabled(False)
+        for preset in self._presets:
+            if self.preset.count() == len(BUILT_IN_PRESETS) + 1:
+                self.preset.insertSeparator(self.preset.count())
+            self.preset.addItem(preset, preset)
+        self.preset.blockSignals(blocked)
+        self._show_preset(name=name)
+
+    def _show_preset(self, _value=None, name=None):
+        """Show the preset the controls are as, or Custom: `name`, else the one shown, if
+        more than one says the same."""
+        if self._filling:
+            return
+        options = self.options()
+        alike = [n for n, preset in self._presets.items() if preset.same_file(options)]
+        name = name or self.preset.currentData()
+        if name not in alike:
+            name = alike[0] if alike else None
+        blocked = self.preset.blockSignals(True)
+        self.preset.setCurrentIndex(self.preset.findData(name) if name else 0)
+        self.preset.blockSignals(blocked)
+        self.delete_preset_button.setEnabled(name is not None and not is_built_in(name))
+
+    def _on_preset(self):
+        """Set the controls as the preset chosen says."""
+        name = self.preset.currentData()
+        if name is None:
+            return
+        options = self._presets[name]
+        self._filling = True
+        self.format.setCurrentIndex(self.format.findData(options.format))
+        # After the format, which says what depths there are
+        self.bits.setCurrentIndex(self.bits.findData(options.bits))
+        self.quality.setValue(options.quality)
+        self.size_mode.setCurrentIndex(self.size_mode.findData(options.max_side is not None))
+        if options.max_side is not None:
+            self.long_side.setValue(options.max_side)
+        self._filling = False
+        self._show_preset(name=name)
+
+    def save_preset(self):
+        shown = self.preset.currentData()
+        text = shown if shown and not is_built_in(shown) else ""
+        name, ok = QInputDialog.getText(self, "Save Preset", "Name:", text=text)
+        name = name.strip()
+        if not ok or not name:
+            return
+        if is_built_in(name):
+            QMessageBox.warning(
+                self,
+                "Save Preset",
+                f"“{name}” comes with Lumina and can't be changed. Choose another name.",
+            )
+            return
+        there = next((n for n in self._presets if n.casefold() == name.casefold()), None)
+        if there is not None:
+            answer = QMessageBox.question(self, "Save Preset", f"Replace the preset “{there}”?")
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        settings.save_export_preset(name, self.options())
+        self._fill_presets(name)
+
+    def delete_preset(self):
+        name = self.preset.currentData()
+        if name is None or is_built_in(name):
+            return
+        answer = QMessageBox.question(self, "Delete Preset", f"Delete the preset “{name}”?")
+        if answer == QMessageBox.StandardButton.Yes:
+            settings.delete_export_preset(name)
+            self._fill_presets()
+
     def _on_format(self):
         allowed = FORMATS[self.format.currentData()]
         for index in range(self.bits.count()):
@@ -155,6 +266,7 @@ class ExportDialog(QDialog):
     def accept(self):
         settings.set_export_choices(
             {
+                "preset": self.preset.currentData() or "",
                 "format": self.format.currentData(),
                 "bits": self.bits.currentData(),
                 "quality": self.quality.value(),

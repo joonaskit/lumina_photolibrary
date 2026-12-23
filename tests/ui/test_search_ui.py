@@ -37,6 +37,10 @@ def open_window(qtbot, make_service, wait_idle, model_root, drive):
         window.show()
         service.start()
         search.start()
+        # The start's own run, of a library still empty, is over before there are photos: on
+        # a busy machine it would index them, and the scan's run, with nothing left to do,
+        # hide the status
+        qtbot.waitUntil(lambda: not search.is_indexing(), timeout=TIMEOUT)
         window.browser.add_folder(str(drive / "Photos"))
         wait_idle(service)
         if installed:

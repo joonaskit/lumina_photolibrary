@@ -492,3 +492,9 @@ How each phase and feature was built: what was measured, what was decided and wh
 - **Service** (`qt_models/about.py`): `AboutService.request()` reads them on the IO lane and gives them through `ready`, with Qt's and PySide6's after Python's. The main window makes one for each time Settings opens, with the library's file and the models folder.
 - **Page:** one form for Components and Files, so their values line up; selectable text; the dialog disconnects from the service when it closes.
 - **Tests:** `tests/core/test_about.py` (every entry, missing and failing parts, a fake exiftool script, the paths and the model's state), `tests/ui/test_about_service.py` (Qt's versions added, a failure shown), `tests/ui/test_settings_dialog.py` (last tab, the version, "…" then the details, Copy Details, the links, nothing after closing). Checked offscreen in a screenshot.
+
+**Export presets (#173).** Decided in triage: in the app settings, not the database. The design is in PLAN.md.
+- **Options** (`core/edit/export_options.py`): `to_dict`, a tolerant `from_dict`, `same_file` (the quality tells only JPEGs apart) and `BUILT_IN_PRESETS`.
+- **Settings:** `export_presets`, `save_export_preset` (a name in another case is the same preset) and `delete_export_preset`; both refuse a built-in name. The other presets are written back as they were stored, so fields of a newer version are not lost.
+- **Dialog:** a Preset combo with Save Preset… and Delete. The preset shown is worked out from the controls, so changing one back shows it again; the one exported with is remembered, for when two say the same.
+- **Tests:** `tests/core/edit/test_export_options.py` and `tests/ui/test_export_presets.py`. Checked offscreen in a screenshot.
