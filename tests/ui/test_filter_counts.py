@@ -4,6 +4,7 @@ when that choice is made, with the other filters as they are."""
 import random
 
 from conftest import TIMEOUT
+from PySide6.QtCore import QLocale
 from PySide6.QtWidgets import QStyleOptionViewItem
 from test_flags import choose, open_window
 
@@ -143,7 +144,8 @@ def test_the_open_list_shows_counts_and_the_closed_combo_does_not(qtbot):
     assert shown(bar.flag, PICKED) == "Thumbs up (48)"
     assert shown(bar.flag, REJECTED) == "Thumbs down (0)"
     assert bar.flag.currentText() == "All flags"
-    assert shown(bar.flag, None) != "All flags (1234567)"  # the locale's grouping
+    # Grouped as the locale does it, if it does
+    assert shown(bar.flag, None) == f"All flags ({QLocale().toString(1234567)})"
     assert bar.sizeHint().width() == width
     # The open list has room for them
     assert bar.flag.view().minimumWidth() >= bar.flag.view().sizeHintForColumn(0)
