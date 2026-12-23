@@ -17,7 +17,8 @@ The dependencies and their versions are in `pyproject.toml`. What it does not sa
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-sudo dnf install perl-Image-ExifTool lensfun   # their tests skip without them
+sudo dnf install perl-Image-ExifTool lensfun   # Fedora; their tests skip without them
+sudo pacman -S perl-image-exiftool lensfun     # Arch, CachyOS
 pip install -e '.[dev]'
 
 lumina [PATH...]           # run the app; without a path it opens the last folder
@@ -68,7 +69,7 @@ These are requirements, not guidelines. Any change touching files, the DB or exp
 - **Edit parameters** are versioned JSON, with a migration for every schema change. The rendered image is always `render(original, params)`.
 - **Pipeline** works in linear float32 and converts to display space last. Curves are 1D LUTs from monotone (PCHIP) splines, never ones that can overshoot; they act on sRGB-encoded values inside the tone step, which is one LUT per channel. Geometry runs first because every other step is per pixel.
 - **Rendering** uses a ~2 MP proxy while a control moves (debounced, on a worker, cancelled when a newer request arrives) and full resolution on release. Never block the UI thread on a render, decode or DB scan.
-- Heavy CPU work (CLIP, decode, thumbnailing) runs in worker processes, not threads, so the GIL does not stall the UI.
+- Heavy CPU work (SigLIP 2, decode, thumbnailing) runs in worker processes, not threads, so the GIL does not stall the UI.
 - Memory: a 45 MP linear float32 image is about 540 MB. Do not hold more than one at once; tile or use 16-bit for full-resolution passes.
 - The look is filehouse's: `integration/theme.py` and `style.py` are ports of its modules and read the same `theme.json`. Keep them in step with filehouse rather than letting them drift.
 - Colours and fonts come from `QPalette` and `QFont`; no literal colours in stylesheets and nothing that assumes a dark background. Stylesheet colours, radii and sizes come from `integration/style.py`. Sizes are unscaled pixels times the theme scale (`style.px`). Paddings, margins and spacing use `style.gap` instead, which also follows the density setting (comfortable or compact); the height of the toolbar's and filters' row is `style.row_height()`. A size fixed in a widget when it is made goes through `style.follow_density(owner, apply)`, so the density applies at once.
@@ -89,4 +90,4 @@ The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 
 ### Domain docs
 
-Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, each created when first needed. See `docs/agents/domain.md`.

@@ -2,8 +2,15 @@
 grid: what is shown; then the order it is shown in. Clear at the right end shows
 everything again, in the same order. The row wraps when the window is narrow."""
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QFrame, QPushButton, QSizePolicy, QWidget
+from PySide6.QtCore import QLocale, Qt, Signal
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QPushButton,
+    QSizePolicy,
+    QStyledItemDelegate,
+    QWidget,
+)
 
 from lumina.core import keywords as keywordm
 from lumina.core.dbtypes import (
@@ -90,6 +97,32 @@ SHARPNESS_CHOICES = (
 )
 
 
+# The cells the grid would show if the choice were made
+COUNT_ROLE = Qt.ItemDataRole.UserRole + 1
+_FILTERS = (
+    "year",
+    "camera",
+    "lens",
+    "flag",
+    "rating",
+    "edit",
+    "merge",
+    "sharpness",
+    "keyword",
+)
+
+
+class _CountDelegate(QStyledItemDelegate):
+    """A choice with its count, in the open list only: the closed combo draws the item's
+    text, so the filters' row is no wider for the counts."""
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        count = index.data(COUNT_ROLE)
+        if count is not None:
+            option.text = f"{option.text} ({QLocale().toString(count)})"
+
+
 class FilterBar(QWidget):
     # Something was chosen: read `values()`
     changed = Signal()
@@ -115,6 +148,8 @@ class FilterBar(QWidget):
         # Wraps onto another row rather than set the window's minimum width
         layout = FlowLayout(self)
         self._searching = False
+        # As LibraryModel counts them, or None before the first count
+        self._counts = None
         self.year = self._combo("All years")
         self.camera = self._combo("All cameras")
         self.lens = self._combo("All lenses")
@@ -177,8 +212,34 @@ class FilterBar(QWidget):
         # As tall and as round as the toolbar's cards and search field, whatever the font
         for combo in self._combos():
             combo.setObjectName("row")
+            combo.setItemDelegate(_CountDelegate(combo))
         style.follow_density(self, lambda: self._fit(layout))
         self._update_clear()
+
+    def set_counts(self, counts):
+        """Tell each choice how many cells it would show ({filter: {choice: cells}}, a
+        keyword's path casefolded; a choice not there would show none)."""
+        self._counts = counts
+        self._show_counts(_FILTERS)
+
+    def _show_counts(self, names):
+        if self._counts is None:
+            return
+        for name in names:
+            combo = getattr(self, name)
+            counted = self._counts[name]
+            for index in range(combo.count()):
+                value = combo.itemData(index)
+                if name == "keyword" and value is not None:
+                    value = value.casefold()
+                combo.setItemData(index, counted.get(value, 0), COUNT_ROLE)
+            # The open list is as wide as the combo unless told: wide enough for the counts
+            view = combo.view()
+            view.setMinimumWidth(
+                view.sizeHintForColumn(0)
+                + 2 * view.frameWidth()
+                + view.verticalScrollBar().sizeHint().width()
+            )
 
     def _fit(self, layout):
         layout.setContentsMargins(0, 0, 0, style.gap(8))
@@ -303,6 +364,7 @@ class FilterBar(QWidget):
         index = self.keyword.findData(current) if current is not None else 0
         self.keyword.setCurrentIndex(max(index, 0))
         self.keyword.blockSignals(False)
+        self._show_counts(("keyword",))
         self._update_clear()
         if self.keyword.currentData() != current:
             self.keyword_changed.emit(self.keyword.currentData())
@@ -381,6 +443,7 @@ class FilterBar(QWidget):
             index = combo.findData(current) if current is not None else 0
             combo.setCurrentIndex(max(index, 0))
             combo.blockSignals(False)
+        self._show_counts(("year", "camera", "lens"))
         self._update_clear()
         if self.values() != before:
             self.changed.emit()
