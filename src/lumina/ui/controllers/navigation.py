@@ -52,8 +52,11 @@ class Navigator(QObject):
         self.page_changed.emit(page)
 
     def set_back(self, page, handler):
-        """Escape on `page` calls `handler`."""
-        self._back[page] = handler
+        """Escape on `page` calls `handler`; with None it does as before."""
+        if handler is None:
+            self._back.pop(page, None)
+        else:
+            self._back[page] = handler
 
     # The photo looked at
 

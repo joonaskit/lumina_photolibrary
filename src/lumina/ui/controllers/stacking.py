@@ -81,7 +81,13 @@ class Stacking(QObject):
             return
         entries = [(self.model.photo_id(row), self.model.copy(row)) for row in rows]
         first = self.model.path(rows[0]) or self.model.name(rows[0])
-        dialog = ExportDialog(first, self.parent(), count=len(rows))
+        dialog = ExportDialog(
+            first,
+            self.parent(),
+            copy=entries[0][1],
+            count=len(rows),
+            photo=self.exporter.photo(entries[0][0]),
+        )
         if dialog.exec() != ExportDialog.DialogCode.Accepted:
             return
         try:
