@@ -498,3 +498,9 @@ How each phase and feature was built: what was measured, what was decided and wh
 - **Settings:** `export_presets`, `save_export_preset` (a name in another case is the same preset) and `delete_export_preset`; both refuse a built-in name. The other presets are written back as they were stored, so fields of a newer version are not lost.
 - **Dialog:** a Preset combo with Save Preset… and Delete. The preset shown is worked out from the controls, so changing one back shows it again; the one exported with is remembered, for when two say the same.
 - **Tests:** `tests/core/edit/test_export_options.py` and `tests/ui/test_export_presets.py`. Checked offscreen in a screenshot.
+
+**Export file name templates (#174).** The token set was decided in triage. The design is in PLAN.md.
+- **Options** (`core/edit/export_options.py`): `name_template`, `NAME_TOKENS`, `template_error`, and `suggested_name` given the photo's record and its number.
+- **Job** (`core/exporting.py`): `destinations` numbers the photos in the export's order and avoids the originals of all of them, not only the photo's own. `ExportService.export` settles the window's writes first, so a rating just given is in the names. Jobs queued before load with the default.
+- **Dialog:** a Name field with an Insert menu of tokens and an example from the first photo, or the error; the template is remembered.
+- **Tests:** `tests/core/edit/test_export_options.py`, `tests/core/test_exporting.py` and `tests/ui/test_export_names.py`. Checked offscreen in a screenshot.
