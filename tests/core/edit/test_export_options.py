@@ -2,10 +2,18 @@
 version of the app."""
 
 import json
+import re
 
 import pytest
 
-from lumina.core.edit.export_options import BUILT_IN_PRESETS, ExportOptions, is_built_in
+from lumina.core.dbtypes import Photo
+from lumina.core.edit.export_options import (
+    BUILT_IN_PRESETS,
+    ExportOptions,
+    is_built_in,
+    suggested_name,
+    template_error,
+)
 
 
 @pytest.mark.parametrize(
@@ -48,3 +56,120 @@ def test_the_quality_only_tells_jpegs_apart():
 
 def test_a_built_in_name_is_known_in_any_case():
     assert is_built_in("web 2048 PX") and not is_built_in("Web")
+
+
+# File name templates
+
+SHOT = Photo(1, captured="2026-10-05T08:09:10.500", model="Canon EOS 90D", lens="EF 50mm", rating=4)
+
+
+def named(template, photo=SHOT, source="/p/IMG_1.CR3", **more):
+    return suggested_name(source, ExportOptions(name_template=template), photo=photo, **more)
+
+
+@pytest.mark.parametrize(
+    "template, name",
+    [
+        ("{name}", "IMG_1"),
+        ("{date}", "2026-10-05"),
+        ("{time}", "080910"),
+        ("{year}.{month}.{day}", "2026.10.05"),
+        ("{camera}", "Canon EOS 90D"),
+        ("{lens}", "EF 50mm"),
+        ("{seq}", "7"),
+        ("{seq:3}", "007"),
+        ("{rating}", "4"),
+        ("Trip {date}_{name}", "Trip 2026-10-05_IMG_1"),
+    ],
+)
+def test_a_token_is_the_photos_value(template, name):
+    assert named(template, number=7) == name + ".jpg"
+
+
+def test_a_virtual_copys_number_is_in_its_name_token():
+    assert named("{date}_{name}", copy=2) == "2026-10-05_IMG_1-copy2.jpg"
+
+
+def test_a_number_longer_than_its_padding_is_whole():
+    assert named("{seq:2}", number=1234) == "1234.jpg"
+
+
+@pytest.mark.parametrize(
+    "template, name",
+    [
+        ("{name}_{date}_{seq}", "IMG_1_1"),
+        ("{name} - {camera} - {lens} - {seq}", "IMG_1 - 1"),
+        ("{date}_{name}", "IMG_1"),
+        ("{name}_{rating}", "IMG_1"),
+        ("{date}{time}{year}{month}{day}{name}", "IMG_1"),
+    ],
+)
+def test_a_missing_value_takes_its_separator_with_it(template, name):
+    assert named(template, photo=Photo(1)) == name + ".jpg"
+
+
+def test_a_time_that_is_only_the_files_is_not_a_capture_date():
+    photo = Photo(1, file_time="2020-01-01T00:00:00", taken="2020-01-01T00:00:00")
+
+    assert named("{date}_{name}", photo=photo) == "IMG_1.jpg"
+
+
+def test_separators_that_are_the_photos_or_the_users_own_are_kept():
+    assert named("{name}__{seq}", source="/p/a__b_.jpg") == "a__b___1.jpg"
+    assert named("{name}{lens}", photo=Photo(1), source="/p/a_.jpg") == "a_.jpg"
+
+
+@pytest.mark.parametrize(
+    "template, name",
+    [
+        ("a/b\0c\nd", "a_b_c_d"),
+        ("{lens}", "f_2.8"),
+        (" ..{seq}", "1"),
+        ("../../{seq}", "_.._1"),
+        ("{seq} ", "1"),
+    ],
+)
+def test_a_name_is_made_safe(template, name):
+    assert named(template, photo=Photo(1, lens="f/2.8")) == name + ".jpg"
+
+
+@pytest.mark.parametrize("template", ["", "  ", "...", "{date}", "{date}_{lens}"])
+def test_an_empty_name_is_the_photos(template):
+    assert named(template, photo=Photo(1)) == "IMG_1.jpg"
+
+
+@pytest.mark.parametrize("source", ["/p/.hidden.jpg", "/p/ a .jpg", "/p/a\nb.jpg", "/p/a{b}.jpg"])
+def test_the_default_template_is_the_photos_name_exactly(source):
+    stem = source.removeprefix("/p/").removesuffix(".jpg")
+
+    assert ExportOptions().name_template == "{name}"
+    assert suggested_name(source, ExportOptions()) == stem + ".jpg"
+
+
+@pytest.mark.parametrize(
+    "template, told",
+    [
+        ("{nmae}", "{nmae}"),
+        ("{Date}", "{Date}"),
+        ("{}", "{}"),
+        ("{name:3}", "{name:3}"),
+        ("{seq:0}", "{seq:0}"),
+        ("{seq:x}", "{seq:x}"),
+        ("{name", "brace"),
+        ("name}", "brace"),
+        ("{{name}}", "brace"),
+    ],
+)
+def test_a_template_that_cannot_be_is_refused_saying_why(template, told):
+    assert told in template_error(template)
+    with pytest.raises(ValueError, match=re.escape(told)):
+        ExportOptions(name_template=template).check()
+
+
+def test_a_template_round_trips_and_an_unusable_one_is_the_default():
+    options = ExportOptions(name_template="{date}_{seq:3}")
+    options.check()
+
+    assert ExportOptions.from_dict(json.loads(json.dumps(options.to_dict()))) == options
+    assert ExportOptions.from_dict({"name_template": "{new}"}) == ExportOptions()
+    assert ExportOptions.from_dict({"name_template": 3}) == ExportOptions()
