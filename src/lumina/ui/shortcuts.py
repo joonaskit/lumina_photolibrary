@@ -182,6 +182,11 @@ class _Layer(QWidget):
         self.close_layer()
 
 
+def layer_open(window):
+    """Whether the overlay or the palette is over `window`."""
+    return any(layer.isVisible() for layer in window.findChildren(_Layer))
+
+
 class ShortcutOverlay(_Layer):
     """The keyboard shortcuts of the view that is open, in groups. Any key or a click
     closes it."""

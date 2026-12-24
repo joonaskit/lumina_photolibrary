@@ -299,6 +299,15 @@ def set_advance_after_flag(on):
     _settings().setValue("viewer/advance_after_flag", bool(on))
 
 
+def slideshow_delay():
+    """Seconds a photo of a slideshow is shown: 5 at first."""
+    return max(1, _count("viewer/slideshow_delay", 5))
+
+
+def set_slideshow_delay(seconds):
+    _settings().setValue("viewer/slideshow_delay", int(seconds))
+
+
 def merged_order(stored, default):
     """The order of the Develop panel's sections: `stored` (names, in the user's order)
     without those that are no more, and a section that is new at its place in
