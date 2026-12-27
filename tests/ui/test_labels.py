@@ -215,6 +215,14 @@ def test_the_dot_is_clear_of_the_flag_and_five_stars_on_the_smallest_thumbnail(q
 
 def test_a_labelled_cell_in_the_grid_has_the_dot(qtbot, service, drive):
     window = open_window(qtbot, service, drive / "Photos")
+    # Without an icon theme (CI has none) a cell has no picture, so no place for badges,
+    # until its thumbnail is there
+    for row in range(2):
+        window.model.data(window.model.index(row), Qt.ItemDataRole.DecorationRole)
+    qtbot.waitUntil(
+        lambda: all(window.model.thumbnail_pixmap(row) is not None for row in range(2)),
+        timeout=TIMEOUT,
+    )
     choose(window, 0)
     window.label_actions["purple"].trigger()
     window.grid.clearSelection()
