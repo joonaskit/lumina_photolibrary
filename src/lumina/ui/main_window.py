@@ -52,8 +52,10 @@ from lumina.ui.controllers.keywording import Keywording
 from lumina.ui.controllers.merging import Merging
 from lumina.ui.controllers.navigation import Navigator
 from lumina.ui.controllers.opening import Opening
+from lumina.ui.controllers.screen import Screen
 from lumina.ui.controllers.searching import Searching
 from lumina.ui.controllers.settings_copy import SettingsCopying
+from lumina.ui.controllers.slideshow import Slideshow
 from lumina.ui.controllers.stacking import Stacking
 from lumina.ui.controllers.status import StatusLine
 from lumina.ui.controllers.tethering import Tethering
@@ -70,6 +72,7 @@ from lumina.ui.search import SearchField, SearchStatus
 from lumina.ui.settings_dialog import SettingsDialog
 from lumina.ui.sidebar import Sidebar
 from lumina.ui.tether import TetherStatus
+from lumina.ui.view_note import ViewNote
 from lumina.ui.window_common import (  # noqa: F401 (the tests and the app read them here)
     _DEVELOP,
     _EMPTY,
@@ -328,6 +331,11 @@ class MainWindow(QMainWindow):
                 *self.zoom_actions,
                 *self.settings_actions,
                 *self.copy_actions,
+                self.fullscreen_action,
+                self.panels_action,
+                # The toolbar's, whose keys would go with it when it is hidden
+                self.reset_action,
+                self.export_action,
             ]
         )
         self.pages.addWidget(self.develop)
@@ -336,10 +344,10 @@ class MainWindow(QMainWindow):
         outer = QWidget()
         column = QVBoxLayout(outer)
         # Between the toolbar and the filters
-        divider = QFrame()
-        divider.setObjectName("divider")
-        divider.setFixedHeight(1)
-        column.addWidget(divider)
+        self.divider = QFrame()
+        self.divider.setObjectName("divider")
+        self.divider.setFixedHeight(1)
+        column.addWidget(self.divider)
         self.camera_bar = CameraBar()
         column.addWidget(self.camera_bar)
         layout = QHBoxLayout()
@@ -468,6 +476,31 @@ class MainWindow(QMainWindow):
         )
         self.merging = Merging(nav, model, service, self.merge, self)
         self.info = InfoPanelPart(self.info_panel, nav, model, service, self.info_action, self)
+        self.screen_part = Screen(
+            self,
+            nav,
+            self.develop,
+            self.info,
+            (self.toolbar, self.divider, self.sidebar),
+            messages,
+            SimpleNamespace(
+                fullscreen=self.fullscreen_action, panels=self.panels_action, info=self.info_action
+            ),
+            self,
+        )
+        self.slideshow = Slideshow(
+            nav,
+            model,
+            self.screen_part,
+            self.culling,
+            self.viewer_note,
+            SimpleNamespace(
+                slideshow=self.slideshow_action,
+                pause=self.pause_action,
+                capture=self.capture_action,
+            ),
+            self,
+        )
         self.opening = Opening(nav, model, service, self.browser, self.sidebar, self)
         self.importing = Importing(
             service, self.importer, self.browser, self.sidebar, messages, self
@@ -572,7 +605,6 @@ class MainWindow(QMainWindow):
         for action in (self.reset_action, self.export_action):
             shortcuts.enable(action, developing, "In the Develop view")
         shortcuts.enable(self.edit_action, page in (_GRID, _VIEWER), "In the grid and the viewer")
-        shortcuts.enable(self.info_action, page in (_GRID, _VIEWER), "In the grid and the viewer")
 
     def _make_status_bar(self):
         self.status = QLabel()
@@ -758,6 +790,22 @@ class MainWindow(QMainWindow):
         self.next_action = QAction("Next Photo", self)
         self.next_action.setShortcut(QKeySequence(Qt.Key.Key_Right))
         self.next_action.triggered.connect(lambda: self.nav.step(1))
+        self.fullscreen_action = QAction("Fullscreen", self)
+        self.fullscreen_action.setShortcut(QKeySequence(Qt.Key.Key_F))
+        self.fullscreen_action.triggered.connect(lambda: self.screen_part.toggle_fullscreen())
+        self.panels_action = QAction("Hide or Show the Panels", self)
+        self.panels_action.setShortcut(QKeySequence(Qt.Key.Key_Tab))
+        self.panels_action.triggered.connect(lambda: self.screen_part.toggle_panels())
+        self.slideshow_action = QAction("Slideshow", self)
+        self.slideshow_action.setShortcut(QKeySequence(Qt.Key.Key_F5))
+        self.slideshow_action.triggered.connect(lambda: self.slideshow.toggle())
+        self.addAction(self.slideshow_action)
+        self.pause_action = QAction("Pause Slideshow", self)
+        self.pause_action.setShortcut(QKeySequence(Qt.Key.Key_Space))
+        self.pause_action.triggered.connect(lambda: self.slideshow.toggle_pause())
+        for action in (self.fullscreen_action, self.panels_action, self.pause_action):
+            # A key held down would flicker
+            action.setAutoRepeat(False)
         self.info_action = QAction("Info Panel", self)
         self.info_action.setCheckable(True)
         self.info_action.setShortcut(QKeySequence(Qt.Key.Key_I))
@@ -875,6 +923,9 @@ class MainWindow(QMainWindow):
             *self.stack_actions,
             self.merge_hdr_action,
             self.stitch_panorama_action,
+            self.fullscreen_action,
+            self.panels_action,
+            self.pause_action,
         ):
             # Only while a photo is shown: in the grid the arrows move the selection.
             # The flags' keys are the grid's and the viewer's, not the search field's
@@ -901,7 +952,15 @@ class MainWindow(QMainWindow):
         )
         shortcuts.set_group("Culling", *self.flag_actions)
         shortcuts.set_group(
-            "Viewer", self.back_action, self.previous_action, self.next_action, *self.zoom_actions
+            "Viewer",
+            self.back_action,
+            self.previous_action,
+            self.next_action,
+            *self.zoom_actions,
+            self.fullscreen_action,
+            self.panels_action,
+            self.slideshow_action,
+            self.pause_action,
         )
         shortcuts.set_group(
             "Develop",
@@ -920,7 +979,7 @@ class MainWindow(QMainWindow):
         the Develop view; the photo's thumbs and stars in the middle; search and the
         settings on the right. The sides share the rest equally, so the middle stays in
         the middle."""
-        toolbar = QToolBar("Main")
+        toolbar = self.toolbar = QToolBar("Main")
         toolbar.setMovable(False)
         toolbar.setFloatable(False)
         toolbar.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
@@ -1085,6 +1144,7 @@ class MainWindow(QMainWindow):
 
     def _make_viewer(self):
         self.viewer = ImageView(zoomable=True)
+        self.viewer_note = ViewNote(self.viewer)
         self.viewer.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.viewer.customContextMenuRequested.connect(
             lambda point: self._photo_menu(in_grid=False).exec(self.viewer.mapToGlobal(point))
@@ -1100,6 +1160,9 @@ class MainWindow(QMainWindow):
                 *self.copy_actions,
                 self.merge_hdr_action,
                 self.stitch_panorama_action,
+                self.fullscreen_action,
+                self.panels_action,
+                self.pause_action,
             ]
         )
         return self.viewer
@@ -1181,6 +1244,7 @@ class MainWindow(QMainWindow):
         menu.addAction(self.edit_action)
         if self.search is not None:
             menu.addAction(self.similar_action)
+        menu.addAction(self.slideshow_action)
         menu.addSeparator()
         menu.addAction(self.keywords_action)
         self.collecting.add_menu(menu)
@@ -1226,6 +1290,7 @@ class MainWindow(QMainWindow):
         return menu
 
     def closeEvent(self, event):
+        self.slideshow.cancel()
         self.viewer_page.cancel()
         self.session.close()
         super().closeEvent(event)

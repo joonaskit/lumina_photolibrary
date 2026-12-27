@@ -66,11 +66,18 @@ class ExportService(QObject):
         it is kept and named as a failure. Returns the job's id."""
         if not entries:
             raise ValueError("No photos to export")
+        # The edits and ratings the window saved last are the ones exported, and named by
+        self.library.settle()
         job = exporting.queue(
             self.library.db, entries, folder, options, replace, self.library.mounts
         )
         self.jobs.next()
         return job
+
+    def photo(self, photo_id):
+        """The photo's record, as an export's file name is made from, or None."""
+        self.library.settle()
+        return self.library.db.photo(photo_id)
 
     def export_photo(self, photo_id, copy, destination, options, replace=False):
         """Queue an export of one photo, with the edit it has now, to the file

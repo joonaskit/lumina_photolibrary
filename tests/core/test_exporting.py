@@ -297,6 +297,99 @@ def test_the_options_are_kept_with_the_job(library, drive, out):
     assert max(Image.open(out / "b.png").size) == 32
 
 
+def planned(library, job):
+    return [os.path.basename(item.destination) for item in library.export_items(job)]
+
+
+def test_a_template_names_the_files_from_the_library(library, drive, out):
+    a = photo(library, "a.jpg")
+    library.db.execute(
+        "UPDATE photos SET captured = '2026-10-05T08:09:10', model = 'R5', rating = 3 WHERE id = ?",
+        (a,),
+    )
+    template = ExportOptions(name_template="{date} {time} {camera} {rating} {name}")
+    job = queued(library, drive, out, names=("a.jpg",), options=template)
+
+    exporting.run(library, job, mounted(drive))
+
+    assert files(out) == ["2026-10-05 080910 R5 3 a.jpg"]
+
+
+def test_photos_a_template_gives_one_name_get_numbers(library, drive, out):
+    job = queued(library, drive, out, options=ExportOptions(name_template="Trip"))
+
+    assert planned(library, job) == ["Trip.jpg", "Trip-2.jpg"]
+
+
+def test_a_template_with_the_originals_own_name_never_writes_it(library, drive):
+    before = snapshot(drive)
+    template = ExportOptions(name_template="a")
+    job = queued(library, drive, drive / "Photos", ("a.jpg",), replace=True, options=template)
+
+    exporting.run(library, job, mounted(drive))
+
+    assert planned(library, job) == ["a-edit.jpg"]
+    assert {k: v for k, v in snapshot(drive).items() if not k.endswith("a-edit.jpg")} == before
+
+
+def test_a_template_never_writes_the_original_of_another_photo_exported(library, drive):
+    before = snapshot(drive)
+    template = ExportOptions(name_template="b")
+    # b.jpg is exported too, and is an original: Replace is not for it
+    job = queued(library, drive, drive / "Photos", replace=True, options=template)
+
+    exporting.run(library, job, mounted(drive))
+
+    after = snapshot(drive)
+    assert {path: after[path] for path in before} == before
+    assert planned(library, job) == ["b-2.jpg", "b-edit.jpg"]
+
+
+def test_the_sequence_follows_the_exports_order_and_survives_a_resume(library, drive, out):
+    template = ExportOptions(name_template="{seq:2}")
+    job = queued(library, drive, out, names=("b.jpg", "a.jpg"), options=template)
+    sources = {}
+
+    def note(source, params, destination, *rest):
+        sources[os.path.basename(destination)] = os.path.basename(source)
+        return exporting.render(source, params, destination, *rest)
+
+    def stop():
+        return bool(sources)
+
+    assert exporting.run(library, job, mounted(drive), stop, render=note) == dbm.CANCELLED
+    library.update_job(job, state=dbm.QUEUED)
+    assert exporting.run(library, job, mounted(drive), render=note) == dbm.DONE
+
+    assert sources == {"01.jpg": "b.jpg", "02.jpg": "a.jpg"}
+    assert files(out) == ["01.jpg", "02.jpg"]
+
+
+def test_a_photo_no_longer_in_the_library_leaves_no_gap_in_the_sequence(library, drive, out):
+    entries = [(999, 0), (photo(library, "a.jpg"), 0)]
+    options = ExportOptions(name_template="{seq}")
+
+    job = exporting.queue(library, entries, str(out), options, mounts=mounted(drive))
+
+    assert planned(library, job) == ["1.jpg"]
+
+
+def test_an_unknown_token_queues_nothing(library, drive, out):
+    with pytest.raises(ValueError, match="nope"):
+        queued(library, drive, out, options=ExportOptions(name_template="{nope}"))
+
+    assert library.db.execute("SELECT COUNT(*) FROM export_jobs").fetchone()[0] == 0
+
+
+def test_a_job_queued_before_there_were_templates_still_runs(library, drive, out):
+    job = queued(library, drive, out, names=("a.jpg",))
+    old = json.dumps({"format": "jpeg", "bits": 8, "quality": 92, "max_side": None})
+    library.db.execute("UPDATE export_jobs SET options = ?", (old,))
+
+    assert exporting.run(library, job, mounted(drive)) == dbm.DONE
+    assert files(out) == ["a.jpg"]
+
+
 def test_one_photo_is_exported_to_the_file_named(library, drive, out):
     photo_id = photo(library, "a.jpg")
     destination = out / "chosen name.jpg"

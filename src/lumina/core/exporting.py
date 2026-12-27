@@ -33,35 +33,35 @@ TAKEN = "already exists, and Replace was not chosen"
 
 
 def destinations(photos, folder, options):
-    """The files to write: [(photo id, copy, destination)] for `photos`, [(photo id, copy,
-    the photo's path)], named as `export_options.suggested_name` says. Two photos that would have
-    one name get "-2", "-3" and so on; a name that is the photo's own, in its own folder,
+    """The files to write: [(photo id, copy, destination)] for `photos`, [(Photo, copy, the
+    photo's path)], named as `export_options.suggested_name` says, numbered in this order.
+    Two photos that would have one name get "-2", "-3" and so on, as does a name that is
+    the original of another of them; a name that is the photo's own, in its own folder,
     gets "-edit": an export never writes to the original."""
+    originals = {os.path.realpath(source) for _photo, _copy, source in photos}
     taken, planned = set(), []
-    for photo_id, copy, source in photos:
-        name = suggested_name(source, options, copy)
+    for number, (photo, copy, source) in enumerate(photos, 1):
+        name = suggested_name(source, options, copy, photo, number)
         stem, extension = os.path.splitext(name)
 
-        def free(candidate, source=source):
-            path = os.path.join(folder, candidate)
-            return candidate.casefold() not in taken and not _same_file(path, source)
+        def free(candidate):
+            path = os.path.realpath(os.path.join(folder, candidate))
+            return candidate.casefold() not in taken and path not in originals
 
         candidate = name
         if not free(candidate):
             own = _same_file(os.path.join(folder, name), source)
             candidate = f"{stem}-edit{extension}" if own else f"{stem}-2{extension}"
-            number = 2
+            again = 2
             while not free(candidate):
-                number += 1
-                candidate = f"{stem}-{number}{extension}"
+                again += 1
+                candidate = f"{stem}-{again}{extension}"
         taken.add(candidate.casefold())
-        planned.append((photo_id, copy, os.path.join(folder, candidate)))
+        planned.append((photo.id, copy, os.path.join(folder, candidate)))
     return planned
 
 
 def _same_file(path, other):
-    if other is None:
-        return False
     return os.path.realpath(path) == os.path.realpath(other)
 
 
@@ -77,7 +77,7 @@ def queue(library, entries, folder, options, replace=False, mounts=None):
         if row is None:
             continue
         source = volumes.resolve(row.volume_key, row.path, mounts) if mounts else None
-        photos.append((photo_id, copy, source or row.path))
+        photos.append((row, copy, source or row.path))
     folder = os.path.abspath(os.path.expanduser(folder))
     return library.add_export_job(
         json.dumps(dataclasses.asdict(options)),

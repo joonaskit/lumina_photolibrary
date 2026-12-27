@@ -44,6 +44,8 @@ _DENSITIES = (("comfortable", "Comfortable"), ("compact", "Compact"))
 # After the limit was last changed, so that spinning it down does not delete on the way
 _LIMIT_SETTLE_MS = 1500
 _MAX_LIMIT_GB = 1000
+# The longest a slideshow shows a photo, in seconds
+_MAX_DELAY_S = 120
 
 
 def size_text(size):
@@ -118,6 +120,22 @@ class SettingsDialog(QDialog):
             self._note(
                 "In the viewer, after a thumbs up or down or a rating; not after clearing "
                 "one, and never in the Develop view."
+            )
+        )
+
+        self.slideshow_delay = QSpinBox()
+        self.slideshow_delay.setRange(1, _MAX_DELAY_S)
+        self.slideshow_delay.setSuffix(" s")
+        self.slideshow_delay.setValue(settings.slideshow_delay())
+        self.slideshow_delay.valueChanged.connect(settings.set_slideshow_delay)
+        form = QFormLayout()
+        form.addRow("Show each photo for", self.slideshow_delay)
+        layout.addWidget(self._heading("Slideshow"))
+        layout.addLayout(form)
+        layout.addWidget(
+            self._note(
+                "F5 shows the photos in the grid one after another. Space pauses, the "
+                "arrows step, and Escape ends it."
             )
         )
 

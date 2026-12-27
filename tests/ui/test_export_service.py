@@ -92,8 +92,8 @@ def test_the_grid_exports_the_photos_chosen(qtbot, service, drive, tmp_path, mon
         class DialogCode:
             Accepted = 1
 
-        def __init__(self, source, parent, count=1):
-            assert count == 2
+        def __init__(self, source, parent, copy=0, count=1, photo=None):
+            assert count == 2 and photo.path.endswith("/a.jpg")
 
         def exec(self):
             return 1
@@ -126,4 +126,17 @@ def test_the_grid_exports_the_photos_chosen(qtbot, service, drive, tmp_path, mon
         lambda: out.exists() and {"a.png", "c.png"} <= set(os.listdir(out)), timeout=TIMEOUT
     )
     assert sorted(os.listdir(out)) == ["a.png", "c.png"]
+    exporter.close()
+
+
+def test_a_rating_just_given_is_in_the_names(qtbot, service, drive, tmp_path):
+    entries = scanned(qtbot, service, drive)
+    exporter = ExportService(service)
+    service.set_ratings({entries[0][0]: 5})
+
+    job = exporter.export(entries[:1], tmp_path / "out", ExportOptions(name_template="{rating}"))
+
+    [item] = service.db.export_items(job)
+    assert os.path.basename(item.destination) == "5.jpg"
+    assert exporter.photo(entries[0][0]).rating == 5
     exporter.close()

@@ -1,14 +1,17 @@
 """Culling: thumbs up and down, stars, and undoing them, for the photo shown or the ones
 chosen in the grid."""
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Signal
 
 from lumina.core.dbtypes import PICKED, REJECTED
-from lumina.ui import settings, shortcuts
-from lumina.ui.window_common import _GRID, _NO_PHOTO, _VIEWER
+from lumina.ui import settings, shortcuts, stars
+from lumina.ui.window_common import _GRID, _NO_PHOTO, _VIEWER, FLAG_NAMES
 
 
 class Culling(QObject):
+    # A flag or rating given or cleared, in words: "IMG_1.CR3  ·  ★★★"
+    marked = Signal(str)
+
     def __init__(self, nav, model, actions, rating_bar, messages, parent=None):
         """`actions` has the window's pick, reject, unflag, rate (a list, 0 to 5 stars),
         undo_flag and redo_flag actions; `rating_bar` is the toolbar's StarRating and
@@ -25,22 +28,31 @@ class Culling(QObject):
         self.nav.chosen_changed.emit()
         self.nav.status_changed.emit()
 
+    def _name(self, rows):
+        return self.model.name(rows[0]) if len(rows) == 1 else f"{len(rows)} photos"
+
     def flag_photos(self, flag):
         """Thumbs up (PICKED), down (REJECTED) or neither for the photo shown, or the
         ones chosen in the grid; when they have it already, clear it."""
         page = self.nav.page()
         rows = self.nav.chosen_rows()
+        name = self._name(rows)
         given = self.model.toggle_flag(rows, flag) if rows else None
+        if given is not None:
+            self.marked.emit(f"{name}  ·  {FLAG_NAMES.get(given, 'No flag')}")
         if given in (PICKED, REJECTED) and page == _VIEWER and settings.advance_after_flag():
             self.nav.step(1)
         self._changed()
 
-    def rate_photos(self, stars):
-        """`stars` (0 for none) for the photo shown, open or the ones chosen in the grid;
+    def rate_photos(self, number):
+        """`number` stars (0 for none) for the photo shown, open or the ones chosen in the grid;
         when they have that many already, clear it."""
         page = self.nav.page()
         rows = self.nav.chosen_rows()
-        given = self.model.toggle_rating(rows, stars) if rows else None
+        name = self._name(rows)
+        given = self.model.toggle_rating(rows, number) if rows else None
+        if given is not None:
+            self.marked.emit(f"{name}  ·  {stars.text(given) or 'No stars'}")
         if given and page == _VIEWER and settings.advance_after_flag():
             self.nav.step(1)
         self._changed()

@@ -1,11 +1,45 @@
 """What an export is asked for: the format, its bits and quality, the size; the presets
-that come with the app; and the file name it suggests. Plain data, which the UI builds."""
+that come with the app; and the file name it gives. Plain data, which the UI builds."""
 
 import os
+import re
 from dataclasses import asdict, dataclass, fields, replace
 
 FORMATS = {"jpeg": (8,), "png": (8, 16), "tiff": (8, 16)}
 EXTENSIONS = {"jpeg": ".jpg", "png": ".png", "tiff": ".tif"}
+
+# What a file name template can hold, besides text: {seq:3} is {seq} padded to 3 digits
+NAME_TOKENS = (
+    "{name}",
+    "{date}",
+    "{time}",
+    "{year}",
+    "{month}",
+    "{day}",
+    "{camera}",
+    "{lens}",
+    "{seq}",
+    "{seq:3}",
+    "{rating}",
+)
+# The original's name
+DEFAULT_TEMPLATE = "{name}"
+_TOKEN = re.compile(r"(\{[^{}]*\})")
+_PADDED = re.compile(r"\{seq:([1-9])\}")
+# What goes with a token that has no value
+_SEPARATORS = " _-.,"
+_UNSAFE = re.compile(r"[/\x00-\x1f\x7f-\x9f]")
+_LEADING = re.compile(r"^[.\s]+")
+
+
+def template_error(template):
+    """Why `template` can't name files, or None when it can."""
+    for token in _TOKEN.findall(template):
+        if token not in NAME_TOKENS and not _PADDED.fullmatch(token):
+            return f"Unknown token {token}"
+    if re.search(r"[{}]", _TOKEN.sub("", template)):
+        return "A brace without its pair: a token is written as {name}"
+    return None
 
 
 @dataclass(frozen=True)
@@ -15,12 +49,17 @@ class ExportOptions:
     quality: int = 92
     # Longest side in pixels, or None for full size
     max_side: int | None = None
+    # The file's name without its extension: text and NAME_TOKENS
+    name_template: str = DEFAULT_TEMPLATE
 
     def check(self):
         if self.format not in FORMATS:
             raise ValueError(f"unknown format {self.format!r}")
         if self.bits not in FORMATS[self.format]:
             raise ValueError(f"{self.format} can't hold {self.bits} bits")
+        error = template_error(self.name_template)
+        if error:
+            raise ValueError(error)
 
     def to_dict(self):
         return asdict(self)
@@ -54,6 +93,7 @@ _USABLE = {
     "bits": _whole,
     "quality": lambda value: _whole(value) and 1 <= value <= 100,
     "max_side": lambda value: value is None or (_whole(value) and value > 0),
+    "name_template": lambda value: isinstance(value, str) and template_error(value) is None,
 }
 
 # The presets that come with the app, by name
@@ -68,10 +108,59 @@ def is_built_in(name):
     return name.casefold() in {built_in.casefold() for built_in in BUILT_IN_PRESETS}
 
 
-def suggested_name(source_path, options, copy=0):
-    """The file name for an export: the photo's, with `-copy2` for virtual copy 2, so a
-    copy does not land on the name of the photo's own export."""
+def suggested_name(source_path, options, copy=0, photo=None, number=1):
+    """The file name for an export, as the options' template says: by default the photo's,
+    with `-copy2` for virtual copy 2, so a copy does not land on the name of the photo's
+    own export. `photo` (dbtypes.Photo) has the values of the other tokens, and `number`
+    is the photo's place in the export, from 1."""
     stem = os.path.splitext(os.path.basename(source_path))[0]
     if copy:
         stem += f"-copy{copy}"
+    if options.name_template != DEFAULT_TEMPLATE:
+        stem = _expanded(options.name_template, _values(stem, photo, number)) or stem
     return stem + EXTENSIONS[options.format]
+
+
+def _values(stem, photo, number):
+    """{token: its text}, empty for what the photo does not have."""
+    # As the camera had it, ISO: "2026-10-05T08:09:10"
+    captured = (photo and photo.captured) or ""
+    return {
+        "{name}": stem,
+        "{date}": captured[:10],
+        "{time}": captured[11:19].replace(":", ""),
+        "{year}": captured[:4],
+        "{month}": captured[5:7],
+        "{day}": captured[8:10],
+        "{camera}": (photo and photo.model) or "",
+        "{lens}": (photo and photo.lens) or "",
+        "{seq}": str(number),
+        # 0 is no rating
+        "{rating}": str((photo and photo.rating) or ""),
+    }
+
+
+def _expanded(template, values):
+    """`template` with its tokens' values, safe as a file's name; maybe empty. A token
+    without a value takes the separator after it along, or the one before it at the end;
+    separators inside a value, or typed doubled, are left."""
+    text = ""
+    # Whether a token without a value was just left out, and whether `text` ends with
+    # the template's own text
+    gap = typed = False
+    # Split by a group: text and tokens in turn
+    for index, part in enumerate(_TOKEN.split(template)):
+        if index % 2:
+            padded = _PADDED.fullmatch(part)
+            part = values["{seq}"].zfill(int(padded[1])) if padded else values[part]
+            if not part:
+                gap = True
+                continue
+        elif gap and (not text or (typed and text[-1] in _SEPARATORS)):
+            part = part.lstrip(_SEPARATORS)
+        if part:
+            text += part
+            gap, typed = False, index % 2 == 0
+    if gap and typed:
+        text = text.rstrip(_SEPARATORS)
+    return _LEADING.sub("", _UNSAFE.sub("_", text)).rstrip()

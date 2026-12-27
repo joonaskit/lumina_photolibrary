@@ -1,7 +1,9 @@
 """Choosing where and how to export the photo being edited, or the photos chosen."""
 
 import os
+from dataclasses import replace
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -11,7 +13,9 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QInputDialog,
+    QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -21,33 +25,52 @@ from PySide6.QtWidgets import (
 
 from lumina.core.edit.export_options import (
     BUILT_IN_PRESETS,
+    DEFAULT_TEMPLATE,
     FORMATS,
+    NAME_TOKENS,
     ExportOptions,
     is_built_in,
     suggested_name,
+    template_error,
 )
 from lumina.integration import style
 from lumina.ui import settings
 
 _FORMAT_NAMES = (("jpeg", "JPEG"), ("png", "PNG"), ("tiff", "TIFF"))
+_TOKEN_NAMES = {
+    "{name}": "Original name",
+    "{date}": "Date taken",
+    "{time}": "Time taken",
+    "{year}": "Year",
+    "{month}": "Month",
+    "{day}": "Day",
+    "{camera}": "Camera",
+    "{lens}": "Lens",
+    "{seq}": "Number: 1, 2, 3",
+    "{seq:3}": "Number: 001, 002, 003",
+    "{rating}": "Rating",
+}
 
 
 class ExportDialog(QDialog):
-    def __init__(self, source_path, parent=None, copy=0, count=1):
+    def __init__(self, source_path, parent=None, copy=0, count=1, photo=None):
         """The photo `source_path` (and its virtual copy `copy`), or with a `count` above
-        one the photos chosen: named as they are, with a choice of replacing files."""
+        one the photos chosen, of which it is the first and `photo` its record: named by a
+        template, with a choice of replacing files."""
         super().__init__(parent)
         self.batch = count > 1
         self.setWindowTitle(f"Export {count} Photos" if self.batch else "Export Photo")
         self.source_path = source_path
         self.copy = copy
+        self.photo = photo
         choices = settings.export_choices()
         layout = QVBoxLayout(self)
         form = QFormLayout()
         form.setSpacing(style.px(10))
         layout.addLayout(form)
 
-        # What is written, not where: the folder, the name and Replace are not in a preset
+        # What is written and how it is named, not where: the folder, one photo's name and
+        # Replace are not in a preset
         preset = QWidget()
         preset_row = QHBoxLayout(preset)
         preset_row.setContentsMargins(0, 0, 0, 0)
@@ -108,18 +131,43 @@ class ExportDialog(QDialog):
 
         self.name = QLineEdit()
         form.addRow("Name", self.name)
+        # One photo is named by hand, many by a template
+        names = QWidget()
+        names_row = QHBoxLayout(names)
+        names_row.setContentsMargins(0, 0, 0, 0)
+        self.template = QLineEdit(choices.get("name_template", DEFAULT_TEMPLATE))
+        self.tokens_menu = QMenu(self)
+        for token in NAME_TOKENS:
+            action = self.tokens_menu.addAction(f"{_TOKEN_NAMES[token]}\t{token}")
+            action.setData(token)
+            action.triggered.connect(lambda _on, token=token: self._insert_token(token))
+        style.round_popup(self.tokens_menu)
+        insert = QPushButton("Insert")
+        insert.setAutoDefault(False)
+        insert.setMenu(self.tokens_menu)
+        names_row.addWidget(self.template, 1)
+        names_row.addWidget(insert)
+        form.addRow("Name", names)
+        # The first photo's name, or what is wrong with the template
+        self.example = QLabel()
+        self.example.setTextFormat(Qt.TextFormat.PlainText)
+        self.example.setWordWrap(True)
+        form.addRow("", self.example)
         self.replace = QCheckBox("Replace files that are there")
         self.replace.setToolTip(
             "Without it, a file with the name of an export is kept, and named when done"
         )
         form.addRow("", self.replace)
         form.setRowVisible(self.name, not self.batch)
+        form.setRowVisible(names, self.batch)
+        form.setRowVisible(self.example, self.batch)
         form.setRowVisible(self.replace, self.batch)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
         )
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Export")
+        self.export_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self.export_button.setText("Export")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -128,6 +176,7 @@ class ExportDialog(QDialog):
         self.format.currentIndexChanged.connect(self._on_format)
         self.size_mode.currentIndexChanged.connect(self._update_enabled)
         self.folder.textChanged.connect(lambda _t: self._suggest_name())
+        self.template.textChanged.connect(lambda _t: self._show_example())
         self._on_format()
 
         self._filling = False
@@ -138,6 +187,7 @@ class ExportDialog(QDialog):
         self.quality.valueChanged.connect(self._show_preset)
         self.size_mode.currentIndexChanged.connect(self._show_preset)
         self.long_side.valueChanged.connect(self._show_preset)
+        self.template.textChanged.connect(self._show_preset)
 
     def _fill_presets(self, name=None):
         """The presets there are, showing `name` if the controls are still as it says."""
@@ -160,7 +210,9 @@ class ExportDialog(QDialog):
         if self._filling:
             return
         options = self.options()
-        alike = [n for n, preset in self._presets.items() if preset.same_file(options)]
+        alike = [
+            n for n, preset in self._presets.items() if self._as_here(preset).same_file(options)
+        ]
         name = name or self.preset.currentData()
         if name not in alike:
             name = alike[0] if alike else None
@@ -168,6 +220,10 @@ class ExportDialog(QDialog):
         self.preset.setCurrentIndex(self.preset.findData(name) if name else 0)
         self.preset.blockSignals(blocked)
         self.delete_preset_button.setEnabled(name is not None and not is_built_in(name))
+
+    def _as_here(self, preset):
+        """The preset as this dialog can show it: one photo has no template."""
+        return preset if self.batch else replace(preset, name_template=DEFAULT_TEMPLATE)
 
     def _on_preset(self):
         """Set the controls as the preset chosen says."""
@@ -183,6 +239,8 @@ class ExportDialog(QDialog):
         self.size_mode.setCurrentIndex(self.size_mode.findData(options.max_side is not None))
         if options.max_side is not None:
             self.long_side.setValue(options.max_side)
+        if self.batch:
+            self.template.setText(options.name_template)
         self._filling = False
         self._show_preset(name=name)
 
@@ -205,7 +263,11 @@ class ExportDialog(QDialog):
             answer = QMessageBox.question(self, "Save Preset", f"Replace the preset “{there}”?")
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        settings.save_export_preset(name, self.options())
+        options = self.options()
+        if there is not None and not self.batch:
+            # Not shown for one photo, so not changed by it either
+            options = replace(options, name_template=self._presets[there].name_template)
+        settings.save_export_preset(name, options)
         self._fill_presets(name)
 
     def delete_preset(self):
@@ -232,8 +294,24 @@ class ExportDialog(QDialog):
         self.quality.setEnabled(self.format.currentData() == "jpeg")
         self.long_side.setEnabled(bool(self.size_mode.currentData()))
 
+    def _insert_token(self, token):
+        self.template.insert(token)
+        self.template.setFocus()
+
+    def _show_example(self):
+        error = template_error(self.template.text())
+        if error:
+            self.example.setText(error)
+        else:
+            name = suggested_name(self.source_path, self.options(), self.copy, self.photo)
+            self.example.setText(f"Example: {name}")
+        self.example.setStyleSheet(f"color: {style.color('danger').name()};" if error else "")
+        self.export_button.setEnabled(not error)
+        self.save_preset_button.setEnabled(not error)
+
     def _suggest_name(self):
         if self.batch:
+            self._show_example()
             return
         name = suggested_name(self.source_path, self.options(), self.copy)
         # Never the original's own name in its own folder: export does not write there
@@ -255,6 +333,7 @@ class ExportDialog(QDialog):
             bits=self.bits.currentData(),
             quality=self.quality.value(),
             max_side=self.long_side.value() if self.size_mode.currentData() else None,
+            name_template=self.template.text() if self.batch else DEFAULT_TEMPLATE,
         )
 
     def destination(self):
@@ -264,6 +343,8 @@ class ExportDialog(QDialog):
         return os.path.expanduser(self.folder.text())
 
     def accept(self):
+        if self.batch and template_error(self.template.text()):
+            return
         settings.set_export_choices(
             {
                 "preset": self.preset.currentData() or "",
@@ -273,6 +354,8 @@ class ExportDialog(QDialog):
                 "resize": bool(self.size_mode.currentData()),
                 "long_side": self.long_side.value(),
                 "folder": self.folder.text(),
+                # For one photo, as it was: the next batch's
+                "name_template": self.template.text(),
             }
         )
         super().accept()
