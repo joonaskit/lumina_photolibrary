@@ -1,7 +1,7 @@
 """Sidecars: the part of `Library` for it (see db.py)."""
 
 from lumina.core import xmp
-from lumina.core.dbtypes import FLAGS, RATINGS, UNFLAGGED
+from lumina.core.dbtypes import FLAGS, LABELS, NO_LABEL, RATINGS, UNFLAGGED
 
 
 class SidecarsStore:
@@ -27,7 +27,7 @@ class SidecarsStore:
     def sidecar_state(self, photo_id):
         """What a photo's sidecar holds (xmp.SidecarState), or None for no such photo."""
         row = self.db.execute(
-            "SELECT flag, rating, changed_at FROM photos WHERE id = ?", (photo_id,)
+            "SELECT flag, rating, changed_at, label FROM photos WHERE id = ?", (photo_id,)
         ).fetchone()
         if row is None:
             return None
@@ -40,6 +40,7 @@ class SidecarsStore:
             updated=row[2] or 0.0,
             flag=row[0],
             rating=row[1],
+            label=row[3],
             keywords=tuple(sorted((paths[k] for k in found if k in paths), key=str.casefold)),
             edits=tuple((r[0], r[1]) for r in edits),
             stack=self._stack_of(photo_id),
@@ -104,10 +105,11 @@ class SidecarsStore:
     def _take_sidecar(self, photo_id, state, keep_replaced=False):
         flag = state.flag if state.flag in FLAGS else UNFLAGGED
         rating = state.rating if state.rating in RATINGS else 0
+        label = state.label if state.label in LABELS else NO_LABEL
         self.db.execute(
-            "UPDATE photos SET flag = ?, rating = ?, changed_at = ?, keywords_read = 1 "
-            "WHERE id = ?",
-            (flag, rating, state.updated, photo_id),
+            "UPDATE photos SET flag = ?, rating = ?, label = ?, changed_at = ?, "
+            "keywords_read = 1 WHERE id = ?",
+            (flag, rating, label, state.updated, photo_id),
         )
         self.db.execute("DELETE FROM photo_keywords WHERE photo_id = ?", (photo_id,))
         for path in state.keywords:

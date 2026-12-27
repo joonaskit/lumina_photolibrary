@@ -1,11 +1,11 @@
 """The status bar's line: how many photos the grid shows and why, or of the photo looked
-at, where it is in the grid, its flag, stars, keywords, zoom and how it was taken."""
+at, where it is in the grid, its flag, stars, label, keywords, zoom and how it was taken."""
 
 from PySide6.QtCore import QObject
 
 from lumina.core.dbtypes import HDR
 from lumina.qt_models.library_model import SIMILAR
-from lumina.ui import stars
+from lumina.ui import labels, stars
 from lumina.ui.window_common import _DEVELOP, _VIEWER, FLAG_NAMES, describe_photo
 
 
@@ -77,6 +77,7 @@ class StatusLine(QObject):
                 zoom,
                 flag,
                 rated,
+                labels.text(model.label(row)),
                 tagged,
                 damaged,
                 details,

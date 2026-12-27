@@ -11,6 +11,7 @@ from lumina.core import db as dbm
 from lumina.core import library as scanning
 from lumina.core import sidecars, xmp
 from lumina.core.db import Library
+from lumina.core.dbtypes import LABELS, NO_LABEL
 from lumina.core.volumes import Mount, locate
 
 DRIVE = "uuid:TEST-DRIVE"
@@ -87,6 +88,26 @@ def test_other_programs_get_the_stars_and_every_keyword_name():
     assert text.count("<rdf:li>Places</rdf:li>") == 1
     for name in ("Finland", "Helsinki", "Cat"):
         assert f"<rdf:li>{name}</rdf:li>" in text
+
+
+def test_a_colour_label_round_trips_as_the_standard_name():
+    for label in LABELS:
+        assert xmp.parse(xmp.build(state(label=label))).label == label
+    assert 'xmp:Label="Purple"' in xmp.build(state(label="purple")).decode()
+    # None is left out: an empty label is a label of its own to other programs
+    assert "xmp:Label" not in xmp.build(state()).decode()
+
+
+def test_a_label_that_is_not_one_of_ours_is_no_label(library, drive):
+    scan(library, drive)
+    a = ids(library)["a.jpg"]
+    library.set_labels({a: "red"})
+    data = xmp.build(xmp.SidecarState(updated=5e9, label="blue"))
+    odd = xmp.parse(data.replace(b'xmp:Label="Blue"', b'xmp:Label="Winner"'))
+
+    assert library.apply_sidecar(a, odd, 1)
+
+    assert library.labels([a]) == {a: NO_LABEL}
 
 
 def test_a_state_with_nothing_is_a_small_sidecar_still(tmp_path):
@@ -246,13 +267,14 @@ def test_the_state_of_a_photo_is_what_the_sidecar_holds(library, drive):
     kept = library.ensure_keywords(["Places > Helsinki", "Cat"])
     library.set_flags({a: -1})
     library.set_ratings({a: 4})
+    library.set_labels({a: "green"})
     library.set_photo_keywords({a: tuple(kept.values())})
     library.save_edit(a, PARAMS)
     library.new_copy(a, '{"version": 1}')
 
     held = library.sidecar_state(a)
 
-    assert (held.flag, held.rating) == (-1, 4)
+    assert (held.flag, held.rating, held.label) == (-1, 4, "green")
     assert held.keywords == ("Cat", "Places > Helsinki")
     assert held.edits == ((0, PARAMS), (1, '{"version": 1}'))
     assert held.updated > 0
@@ -345,6 +367,7 @@ def test_a_library_is_rebuilt_from_the_photos_and_their_sidecars(tmp_path, drive
     library.save_edit(a, PARAMS)
     library.new_copy(a, '{"version": 1, "exposure": 1}')
     library.set_ratings({b: 2})
+    library.set_labels({b: "purple"})
     sidecars.write_pending(library, mounted(drive))
     photo_bytes = {p.name: p.read_bytes() for p in (drive / "Photos").glob("*.jpg")}
 
@@ -364,6 +387,7 @@ def test_a_library_is_rebuilt_from_the_photos_and_their_sidecars(tmp_path, drive
         assert first.edited is not None and fresh.edit(first.id) == PARAMS
         assert fresh.copies(first.id) == [0, 1]
         assert by_name["b.jpg"].rating == 2 and by_name["c.jpg"].rating == 0
+        assert by_name["b.jpg"].label == "purple" and by_name["c.jpg"].label == NO_LABEL
         # Nothing to write back: it is as the sidecars said
         assert fresh.sidecar_pending() == []
     finally:

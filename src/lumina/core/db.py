@@ -497,6 +497,18 @@ def _migrate_16(db):
     )
 
 
+def _migrate_17(db):
+    _script(
+        db,
+        """
+        -- A colour label ('red', 'yellow', 'green', 'blue' or 'purple'), or '' for none.
+        -- Apart from the flag and the stars; one a photo, not per copy, and kept while the
+        -- file is missing, as they are
+        ALTER TABLE photos ADD COLUMN label TEXT NOT NULL DEFAULT '';
+        """,
+    )
+
+
 # Index i is the migration to version i + 1. Append only: never change one released
 _MIGRATIONS = [
     _migrate_1,
@@ -515,6 +527,7 @@ _MIGRATIONS = [
     _migrate_14,
     _migrate_15,
     _migrate_16,
+    _migrate_17,
 ]
 SCHEMA_VERSION = len(_MIGRATIONS)
 

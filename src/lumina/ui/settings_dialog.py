@@ -111,15 +111,15 @@ class SettingsDialog(QDialog):
         self._appearance_page(page("Appearance"))
         layout = page("General")
 
-        self.advance = QCheckBox("Go to the next photo after flagging or rating")
+        self.advance = QCheckBox("Go to the next photo after flagging, rating or labelling")
         self.advance.setChecked(settings.advance_after_flag())
         self.advance.toggled.connect(settings.set_advance_after_flag)
         layout.addWidget(self._heading("Culling"))
         layout.addWidget(self.advance)
         layout.addWidget(
             self._note(
-                "In the viewer, after a thumbs up or down or a rating; not after clearing "
-                "one, and never in the Develop view."
+                "In the viewer, after a thumbs up or down, a rating or a label; not after "
+                "clearing one, and never in the Develop view."
             )
         )
 
@@ -252,12 +252,12 @@ class SettingsDialog(QDialog):
             layout.addWidget(
                 self._note(
                     "A .xmp file next to each photo you have marked or edited "
-                    "(IMG_0001.CR3.xmp) with its edits, flag, stars and keywords, so they "
-                    "travel with the photos and a library can be rebuilt from them. Other "
-                    "programs see the stars and keywords too. The photos are never changed, "
-                    "and another program's .xmp is left alone. Turning it on writes them for "
-                    "the whole library and reads those already there; a sidecar newer than "
-                    "the library's own record is taken in when a folder is scanned."
+                    "(IMG_0001.CR3.xmp) with its edits, flag, stars, label and keywords, "
+                    "so they travel with the photos and a library can be rebuilt from them. "
+                    "Other programs see the stars, label and keywords too. The photos are never "
+                    "changed, and another program's .xmp is left alone. Turning it on writes "
+                    "them for the whole library and reads those already there; a sidecar newer "
+                    "than the library's own record is taken in when a folder is scanned."
                 )
             )
 

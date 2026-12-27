@@ -240,7 +240,7 @@ def test_a_collection_filter_combines_with_the_others(library, photos):
 
 
 def test_a_smart_query_round_trips_and_ignores_what_it_does_not_know():
-    query = SmartQuery(flag=1, rating=3, keyword="Cat", year="2020", text="beach")
+    query = SmartQuery(flag=1, rating=3, label="red", keyword="Cat", year="2020", text="beach")
 
     assert SmartQuery.from_json(query.to_json()) == query
     later = json.dumps({"version": 9, "flag": 1, "something new": True})
@@ -253,6 +253,7 @@ def test_a_smart_query_picks_photos_by_flag_stars_edit_and_keyword(library, phot
     a, b, c = photos
     library.set_flags({a: 1, b: 1})
     library.set_ratings({a: 4, b: 2, c: 5})
+    library.set_labels({a: "red", b: "blue"})
     library.save_edit(a, "{}")
     library.set_photo_keywords({a: (ids["Places > Helsinki"],), b: (ids["Places > Espoo"],)})
     rows = {row.id: row for row in library.photos()}
@@ -265,6 +266,9 @@ def test_a_smart_query_picks_photos_by_flag_stars_edit_and_keyword(library, phot
     assert picks(flag=1) == [a, b]
     assert picks(flag=1, rating=3) == [a]
     assert picks(rating=0) == []
+    assert picks(label="red") == [a]
+    assert picks(label="") == [c]
+    assert not SmartQuery(label="").is_empty()
     assert picks(edit="edited") == [a]
     assert picks(edit="unedited") == [b, c]
     assert picks(keyword="places") == [a, b]

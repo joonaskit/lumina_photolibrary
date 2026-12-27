@@ -33,7 +33,7 @@ def count(photos, stacks, copies_open, keyword_paths, chosen, rejected):
     """{filter: {choice: cells}} for the PhotoRows `photos` (all of the folder or
     collection, or a search's matches). `stacks` is {stack id: members, the top first},
     `chosen` {filter: the value now chosen, None for all} with the filters "year",
-    "camera", "lens", "flag", "rating", "edit", "merge", "sharpness" and "keyword". The
+    "camera", "lens", "flag", "rating", "label", "edit", "merge", "sharpness" and "keyword". The
     choice None is the filter off; a choice that would show nothing is not there. Keyword
     paths are casefolded."""
     if chosen["keyword"] is not None:
@@ -51,6 +51,7 @@ def count(photos, stacks, copies_open, keyword_paths, chosen, rejected):
             photo.lens,
             photo.flag,
             photo.rating,
+            photo.label,
             photo.edited is not None,
             photo.derived,
             photo.stack in stacks and sharpness.is_blurry(photo.sharpness, best[photo.stack]),
@@ -59,13 +60,14 @@ def count(photos, stacks, copies_open, keyword_paths, chosen, rejected):
 
     def choices(of):
         """The (filter, choice) pairs a cell of this kind counts for."""
-        year, model, lens, flag, rating, edited, derived, blurry, keywords = of
+        year, model, lens, flag, rating, label, edited, derived, blurry, keywords = of
         matching = {
             "year": {None, year},
             "camera": {None, model},
             "lens": {None, lens},
             "flag": {flag} if rejected == HIDE and flag == REJECTED else {None, flag},
             "rating": {None, *range(1, rating + 1)} if rating else {None, NOT_RATED},
+            "label": {None, label},
             "edit": {None, EDITED if edited else UNEDITED},
             "merge": {None, NOT_MERGED} if derived is None else {None, MERGED, derived},
             "sharpness": {None, BLURRY} if blurry else {None},

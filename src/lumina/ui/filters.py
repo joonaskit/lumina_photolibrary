@@ -1,4 +1,4 @@
-"""Year, camera, lens, flag, rating, edit state, merge, sharpness and keyword, above the
+"""Year, camera, lens, flag, rating, label, edit state, merge, sharpness and keyword, above the
 grid: what is shown; then the order it is shown in. Clear at the right end shows
 everything again, in the same order. The row wraps when the window is narrow."""
 
@@ -21,6 +21,8 @@ from lumina.core.dbtypes import (
     BY_SIZE,
     BY_TIME,
     HDR,
+    LABELS,
+    NO_LABEL,
     PANORAMA,
     PICKED,
     REJECTED,
@@ -53,6 +55,12 @@ RATING_CHOICES = (
     ("★★★★ 4 or more", 4),
     ("★★★★★ 5", 5),
     ("Not rated", NOT_RATED),
+)
+
+LABEL_CHOICES = (
+    ("Any label", None),
+    *((label.capitalize(), label) for label in LABELS),
+    ("No label", NO_LABEL),
 )
 
 EDIT_CHOICES = (
@@ -105,6 +113,7 @@ _FILTERS = (
     "lens",
     "flag",
     "rating",
+    "label",
     "edit",
     "merge",
     "sharpness",
@@ -130,6 +139,8 @@ class FilterBar(QWidget):
     flag_changed = Signal(object)
     # NOT_RATED, or a number of stars to show those with that many or more, or None for all
     rating_changed = Signal(object)
+    # A colour label to show only, NO_LABEL for the photos without one, or None for all
+    label_changed = Signal(object)
     # EDITED or UNEDITED to show only those, or None for all
     edit_changed = Signal(object)
     # MERGED, NOT_MERGED, HDR or PANORAMA to show only those, or None for all
@@ -156,6 +167,7 @@ class FilterBar(QWidget):
         # Not the library's choices: the same whatever the folder
         self.flag = self._fixed_combo(FLAG_CHOICES, self.flag_changed)
         self.rating = self._fixed_combo(RATING_CHOICES, self.rating_changed)
+        self.label = self._fixed_combo(LABEL_CHOICES, self.label_changed)
         self.edit = self._fixed_combo(EDIT_CHOICES, self.edit_changed)
         self.merge = self._fixed_combo(MERGE_CHOICES, self.merge_changed)
         self.merge.setToolTip("HDR merges and panoramas, or the photos that are not merges")
@@ -254,7 +266,15 @@ class FilterBar(QWidget):
     def _done_combos(self):
         """The choices of what was done with the photos, after the divider, each with a
         signal of its own."""
-        return (self.flag, self.rating, self.edit, self.merge, self.sharpness, self.keyword)
+        return (
+            self.flag,
+            self.rating,
+            self.label,
+            self.edit,
+            self.merge,
+            self.sharpness,
+            self.keyword,
+        )
 
     def _update_clear(self):
         active = any(combo.currentIndex() for combo in self._combos())
@@ -280,6 +300,7 @@ class FilterBar(QWidget):
         signals = {
             self.flag: self.flag_changed,
             self.rating: self.rating_changed,
+            self.label: self.label_changed,
             self.edit: self.edit_changed,
             self.merge: self.merge_changed,
             self.sharpness: self.sharpness_changed,
@@ -376,17 +397,17 @@ class FilterBar(QWidget):
         self.keyword.setCurrentIndex(max(index, 0))
 
     def apply(self, values):
-        """Choose year, camera, lens, flag, rating, edit state, merge, sharpness and keyword
-        from the dict `values` (keys "year", "camera", "lens", "flag", "rating", "edit",
-        "merge", "sharpness", "keyword"; a missing one is any); a choice that is not there
-        is any. Signals once for the year, camera and lens together."""
+        """Choose year, camera, lens, flag, rating, label, edit state, merge, sharpness and
+        keyword from the dict `values` (keys "year", "camera", "lens", "flag", "rating",
+        "label", "edit", "merge", "sharpness", "keyword"; a missing one is any); a choice
+        that is not there is any. Signals once for the year, camera and lens together."""
         before = self.values()
         for name in ("year", "camera", "lens"):
             combo = getattr(self, name)
             combo.blockSignals(True)
             combo.setCurrentIndex(max(combo.findData(values.get(name)), 0))
             combo.blockSignals(False)
-        for name in ("flag", "rating", "edit", "merge", "sharpness", "keyword"):
+        for name in ("flag", "rating", "label", "edit", "merge", "sharpness", "keyword"):
             combo = getattr(self, name)
             combo.setCurrentIndex(max(combo.findData(values.get(name)), 0))
         self._update_clear()
@@ -408,6 +429,10 @@ class FilterBar(QWidget):
     def rating_value(self):
         """NOT_RATED, a number of stars, or None for all."""
         return self.rating.currentData()
+
+    def label_value(self):
+        """A colour label, NO_LABEL, or None for all."""
+        return self.label.currentData()
 
     def flag_value(self):
         """The flag to show only, or None for all."""

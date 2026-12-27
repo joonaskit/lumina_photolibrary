@@ -22,6 +22,9 @@ PICKED, UNFLAGGED, REJECTED = 1, 0, -1
 FLAGS = (PICKED, UNFLAGGED, REJECTED)
 # A photo's `rating`: 0 for none, or 1 to 5 stars
 RATINGS = (0, 1, 2, 3, 4, 5)
+# A photo's `label`: one of these colours, or none
+NO_LABEL = ""
+LABELS = ("red", "yellow", "green", "blue", "purple")
 # The grid's orders (#79): by when the photo was taken, its file's name, its stars, when
 # it came into the library, when its edit was saved and its file's size. RELEVANCE is a
 # search's own order, best match first
@@ -105,6 +108,7 @@ class PhotoRow:
     # The camera and the lens, as the filters name them, or None
     model: str | None = None
     lens: str | None = None
+    label: str = NO_LABEL
 
 
 @dataclass(frozen=True)
@@ -143,6 +147,7 @@ class Photo:
     added_at: float | None = None
     flag: int = UNFLAGGED
     rating: int = 0
+    label: str = NO_LABEL
     damage_warning: str | None = None
     keywords_read: int = 0
     changed_at: float | None = None

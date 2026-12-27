@@ -170,6 +170,11 @@ class Browser(QObject):
         self.model.set_rating_filter(stars)
         self.nav.status_changed.emit()
 
+    def set_label_filter(self, label):
+        """Show only photos with the colour `label`, only those without one, or all."""
+        self.model.set_label_filter(label)
+        self.nav.status_changed.emit()
+
     def set_edit_filter(self, which):
         """Show only edited photos, only unedited ones, or all."""
         self.model.set_edit_filter(which)

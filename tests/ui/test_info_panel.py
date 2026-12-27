@@ -73,6 +73,9 @@ def test_the_panel_shows_the_photos_fields(qtbot, service, drive):
     assert panel.value("pixel_size") == "300 × 200 (0.1 MP)"
 
     # What changes in the library shows at once
+    assert panel.value("label") == "None"
+    window.culling.label_photos("green")
+    qtbot.waitUntil(lambda: panel.value("label") == "Green", timeout=TIMEOUT)
     window.culling.rate_photos(3)
     qtbot.waitUntil(lambda: panel.value("rating") == "★★★", timeout=TIMEOUT)
     service.ensure_keywords(
