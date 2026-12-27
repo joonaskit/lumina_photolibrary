@@ -21,6 +21,8 @@ class InfoPanelPart(QObject):
         self.model = model
         self.service = service
         self.action = action
+        # Whether there is room for it: not while the panels are hidden (Screen)
+        self._room = True
         self._sizes = {}
         # The (path, size, mtime) whose pixel size is being read, and the one shown
         self._reading = None
@@ -60,7 +62,12 @@ class InfoPanelPart(QObject):
         self._timer.start()
 
     def _wanted(self):
-        return self.action.isChecked() and self.nav.page() in (_GRID, _VIEWER)
+        return self._room and self.action.isChecked() and self.nav.page() in (_GRID, _VIEWER)
+
+    def set_room(self, room):
+        if room != self._room:
+            self._room = room
+            self.update()
 
     def _on_toggled(self, on):
         settings.set_info_panel_shown(on)

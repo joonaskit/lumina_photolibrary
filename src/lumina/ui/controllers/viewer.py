@@ -12,6 +12,8 @@ from lumina.ui.window_common import _VIEWER, VIEWER_MAX_SIDE
 class ViewerPage(QObject):
     # The zoom changed, or the image shown, which may now be short of what the zoom shows
     zoom_changed = Signal()
+    # The photo's image is there, or why there is none: nothing more is being read for it
+    settled = Signal()
 
     def __init__(self, view, pages, model, service, parent=None):
         """`view` is the viewer's ImageView, `pages` the window's stack of pages."""
@@ -48,6 +50,7 @@ class ViewerPage(QObject):
         same place of it at full size, as the last one's."""
         if self._shown is None or self._shown[2] is None:
             self.previews.cancel()
+            self.settled.emit()
             return
         if self.view.is_zoomed():
             self._request_full()
@@ -87,7 +90,9 @@ class ViewerPage(QObject):
         if self._shown is not None and self._shown[2] == path:
             self.view.set_image(image, full)
             self._on_zoom_changed()
+            self.settled.emit()
 
     def _on_failed(self, path, message):
         if self._shown is not None and self._shown[2] == path:
             self.view.set_message(f"Cannot show {os.path.basename(path)}\n{message}")
+            self.settled.emit()
