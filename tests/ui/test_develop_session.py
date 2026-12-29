@@ -142,6 +142,131 @@ def test_presets_save_sections_and_apply_over_another_edit(session):
     assert session.params == Params(exposure=-0.5)
 
 
+def preset_file(path, name, look):
+    path.write_text(
+        json.dumps({"kind": "lumina-preset", "name": name, "look": look}),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_import_presets_leaves_the_source_and_saves_the_document(session, tmp_path, qtbot):
+    source = preset_file(tmp_path / "theirs.lpreset", "Theirs", {"version": 13, "exposure": 0.3})
+    before = source.read_bytes()
+
+    session.import_presets([source], ask=lambda _name: pytest.fail("no clash"))
+    qtbot.waitUntil(lambda: session.presets() == ["Theirs"], timeout=TIMEOUT)
+
+    assert source.read_bytes() == before
+    assert json.loads(session.service.preset("Theirs")) == {"version": 13, "exposure": 0.3}
+
+
+def test_an_unreadable_preset_import_names_its_file_and_imports_the_others(
+    session, tmp_path, qtbot
+):
+    bad = tmp_path / "bad.lpreset"
+    bad.write_text("{", encoding="utf-8")
+    good = preset_file(tmp_path / "good.lpreset", "Good", {"version": 13, "exposure": 0.3})
+
+    with qtbot.waitSignal(session.preset_file_failed, timeout=TIMEOUT) as failed:
+        session.import_presets([bad, good], ask=lambda _name: pytest.fail("no clash"))
+
+    assert str(bad) in failed.args[0]
+    qtbot.waitUntil(lambda: session.presets() == ["Good"], timeout=TIMEOUT)
+
+
+@pytest.mark.parametrize(
+    "answer, expected",
+    [
+        ("replace", {"Mine": 0.8}),
+        ("keep", {"Mine": 0.1, "Mine 2": 0.8}),
+        ("skip", {"Mine": 0.1}),
+    ],
+)
+def test_an_imported_preset_with_a_name_taken_asks(session, tmp_path, qtbot, answer, expected):
+    session.commit(Params(exposure=0.1))
+    session.save_preset("Mine", ["exposure"])
+    qtbot.waitUntil(lambda: session.presets() == ["Mine"], timeout=TIMEOUT)
+    source = preset_file(tmp_path / "new.lpreset", "Mine", {"version": 13, "exposure": 0.8})
+    asked = []
+
+    def ask(name):
+        asked.append(name)
+        return answer
+
+    session.import_presets([source], ask=ask)
+    qtbot.waitUntil(lambda: bool(asked), timeout=TIMEOUT)
+
+    def documents():
+        return {
+            name: json.loads(session.service.preset(name))["exposure"] for name in session.presets()
+        }
+
+    qtbot.waitUntil(lambda: documents() == expected, timeout=TIMEOUT)
+    assert asked == ["Mine"]
+    if answer == "skip":
+        qtbot.wait(100)
+        assert documents() == expected
+
+
+def test_keep_both_numbers_preset_names(session, tmp_path, qtbot):
+    session.commit(Params(exposure=0.1))
+    session.save_preset("Mine", ["exposure"])
+    qtbot.waitUntil(lambda: session.presets() == ["Mine"], timeout=TIMEOUT)
+    first = preset_file(tmp_path / "first.lpreset", "Mine", {"version": 13, "exposure": 0.8})
+    second = preset_file(tmp_path / "second.lpreset", "Mine", {"version": 13, "exposure": 0.9})
+    asked = []
+
+    session.import_presets([first, second], ask=lambda name: asked.append(name) or "keep")
+    qtbot.waitUntil(lambda: session.presets() == ["Mine", "Mine 2", "Mine 3"], timeout=TIMEOUT)
+
+    assert asked == ["Mine", "Mine"]
+
+
+def test_exporting_a_preset_never_replaces_a_file_unless_chosen(session, tmp_path, qtbot):
+    session.commit(Params(basic=Basic(contrast=25)))
+    session.save_preset("Sepia", ["basic"])
+    qtbot.waitUntil(lambda: session.presets() == ["Sepia"], timeout=TIMEOUT)
+    target = tmp_path / "out.lpreset"
+    target.write_text("theirs", encoding="utf-8")
+
+    with qtbot.waitSignal(session.preset_file_failed, timeout=TIMEOUT) as failed:
+        session.export_preset("Sepia", str(target))
+    assert str(target) in failed.args[0]
+    assert target.read_text() == "theirs"
+
+    session.export_preset("Sepia", str(target), replace=True)
+    qtbot.waitUntil(lambda: target.read_text() != "theirs", timeout=TIMEOUT)
+    data = json.loads(target.read_text())
+    assert data["kind"] == "lumina-preset"
+    assert data["name"] == "Sepia"
+    assert data["look"]["basic"]["contrast"] == 25
+
+
+def test_exporting_several_presets_numbers_names_and_leaves_existing_files(
+    session, tmp_path, qtbot
+):
+    session.commit(Params(exposure=0.3))
+    session.save_preset("Mine", ["exposure"])
+    session.commit(Params(exposure=0.6))
+    session.save_preset("Other", ["exposure"])
+    qtbot.waitUntil(lambda: session.presets() == ["Mine", "Other"], timeout=TIMEOUT)
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    existing = folder / "mine.lpreset"
+    existing.write_text("theirs", encoding="utf-8")
+
+    session.export_presets(str(folder))
+    qtbot.waitUntil(
+        lambda: (folder / "mine-2.lpreset").exists() and (folder / "other.lpreset").exists(),
+        timeout=TIMEOUT,
+    )
+
+    assert existing.read_text() == "theirs"
+    assert json.loads((folder / "mine-2.lpreset").read_text())["name"] == "Mine"
+    assert json.loads((folder / "other.lpreset").read_text())["name"] == "Other"
+
+
 def test_export_writes_the_edited_photo(session, tmp_path, qtbot):
     destination = tmp_path / "out.jpg"
     session.commit(Params(rotate=1))

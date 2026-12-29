@@ -42,10 +42,10 @@ from lumina.core import exporting
 from lumina.core.edit import curves as _curves
 from lumina.core.edit import history as _history
 from lumina.core.edit import hsl as _hsl
+from lumina.core.edit import look_files as _look_files
 from lumina.core.edit import params as _params
 from lumina.core.edit import pipeline as _pipeline
 from lumina.core.edit import session as _session
-from lumina.core.edit import style_files as _style_files
 from lumina.core.edit import styles as _styles
 from lumina.qt_models import workers
 from lumina.qt_models.exporting import ExportService
@@ -127,6 +127,8 @@ class DevelopSession(QObject):
     style_errors = Signal(list)
     # Importing, saving, exporting or removing a style failed: why, naming the file
     style_file_failed = Signal(str)
+    # Importing or exporting a preset failed: why, naming the file
+    preset_file_failed = Signal(str)
 
     def __init__(self, service, parent=None, exporter=None):
         """`service` is the LibraryService; `exporter` the ExportService the photo is
@@ -192,7 +194,7 @@ class DevelopSession(QObject):
         self.params_changed.connect(lambda _params: self._schedule_previews())
         # The user's own styles, by the name shown (see `_name_user_styles`), and the
         # folder they are in; read on the IO lane by `reload_styles`
-        self.styles_folder = _style_files.user_folder()
+        self.styles_folder = _look_files.user_folder()
         self._user_styles = {}
         self._reading_styles = None
         self._read_styles_again = False
@@ -937,7 +939,7 @@ class DevelopSession(QObject):
             return
         self._read_styles_again = False
         self._reading_styles = workers.submit(
-            _style_files.read_folder,
+            _look_files.read_folder,
             self.styles_folder,
             on_done=self._on_styles_read,
             on_error=self._on_styles_unread,
@@ -1014,7 +1016,7 @@ class DevelopSession(QObject):
         their styles folder; `ask` as for `import_styles` when they have one by that name."""
         if not self.is_open():
             return
-        style = _style_files.Style(name, description, _style_files.look_of(self.params))
+        style = _look_files.Style(name, description, _look_files.look_of(self.params))
         write = self._placed(style, ask)
         if write is not None:
             self._write_styles([write])
@@ -1089,6 +1091,75 @@ class DevelopSession(QObject):
 
     def delete_preset(self, name):
         self.service.delete_preset(name)
+
+    def import_presets(self, paths, ask):
+        """Read preset files at `paths` into the library, never changing the files.
+
+        Each file is read on the IO lane. For a preset whose name is already in the
+        table, `ask(name)` says "replace", "keep" (both, with a numbered name) or
+        "skip". A file that cannot be read is named in `preset_file_failed`.
+        """
+        paths = list(paths)
+        workers.submit(
+            _read_presets,
+            paths,
+            on_done=lambda read: self._add_presets(read, ask),
+            on_error=lambda error: self.preset_file_failed.emit(str(error)),
+            owner=self,
+            lane=workers.IO,
+        )
+
+    def _add_presets(self, read, ask):
+        errors = [error for _preset, error in read if error]
+        taken = {preset.name for preset in self.service.presets()}
+        for preset, error in read:
+            if error:
+                continue
+            name = preset.name
+            if name in taken:
+                answer = ask(name)
+                if answer == "skip":
+                    continue
+                if answer == "keep":
+                    name = _free_preset_name(name, taken)
+            taken.add(name)
+            self.service.save_preset(name, json.dumps(preset.document, sort_keys=True))
+        if errors:
+            self.preset_file_failed.emit("\n".join(errors))
+
+    def export_preset(self, name, path, replace=False):
+        """Write the preset `name` to `path`, for sharing; over a file there only when
+        `replace` (the user chose to replace it), else that fails, naming the file."""
+        document = self.service.preset(name)
+        if document is None:
+            return
+        workers.submit(
+            _export_preset,
+            _look_files.Preset(name, json.loads(document)),
+            path,
+            replace,
+            on_done=lambda error: error and self.preset_file_failed.emit(error),
+            on_error=lambda error: self.preset_file_failed.emit(str(error)),
+            owner=self,
+            lane=workers.IO,
+        )
+
+    def export_presets(self, folder):
+        """Write every preset into `folder`, one `.lpreset` each, named after it.
+
+        A name already in the folder gets a number; none of the existing files is
+        overwritten. Failures are named in `preset_file_failed`.
+        """
+        presets = [(preset.name, json.loads(preset.params)) for preset in self.service.presets()]
+        workers.submit(
+            _export_presets,
+            folder,
+            presets,
+            on_done=lambda errors: errors and self.preset_file_failed.emit("\n".join(errors)),
+            on_error=lambda error: self.preset_file_failed.emit(str(error)),
+            owner=self,
+            lane=workers.IO,
+        )
 
     # Rendering
 
@@ -1218,8 +1289,8 @@ def _read_styles(paths):
     read = []
     for path in paths:
         try:
-            read.append((_style_files.read(path), None))
-        except _style_files.StyleFileError as error:
+            read.append((_look_files.read(path, kind=_look_files.KIND_STYLE), None))
+        except _look_files.StyleFileError as error:
             read.append((None, str(error)))
     return read
 
@@ -1232,16 +1303,16 @@ def _write_styles(folder, writes):
     for style, name, over in writes:
         # A new file never takes the place of one made meanwhile: another name is chosen
         for _attempt in range(100):
-            file_name = name or _style_files.file_name(style.name, folder)
+            file_name = name or _look_files.file_name(style.name, folder)
             path = os.path.join(folder, file_name)
             try:
-                _style_files.write(path, style, replace=over)
+                _look_files.write(path, style, replace=over)
                 break
             except FileExistsError:
                 if name is not None:
                     errors.append(f"{path}: is there already")
                     break
-            except _style_files.StyleFileError as error:
+            except _look_files.StyleFileError as error:
                 errors.append(str(error))
                 break
     return errors
@@ -1250,12 +1321,64 @@ def _write_styles(folder, writes):
 def _export_style(style, path, replace):
     """Write `style` to `path`: None, or why not, naming the file."""
     try:
-        _style_files.write(path, style, replace=replace)
+        _look_files.write(path, style, replace=replace)
     except FileExistsError:
         return f"{path}: is there already, and was not replaced"
-    except _style_files.StyleFileError as error:
+    except _look_files.StyleFileError as error:
         return str(error)
     return None
+
+
+def _free_preset_name(name, taken):
+    """A name like `name` that no preset has: "Name 2", "Name 3", …"""
+    candidate, number = name, 2
+    while candidate in taken:
+        candidate, number = f"{name} {number}", number + 1
+    return candidate
+
+
+def _read_presets(paths):
+    """[(preset, None) or (None, why)] for the files at `paths`, each read, none changed."""
+    read = []
+    for path in paths:
+        try:
+            read.append((_look_files.read(path, kind=_look_files.KIND_PRESET), None))
+        except _look_files.StyleFileError as error:
+            read.append((None, str(error)))
+    return read
+
+
+def _export_preset(preset, path, replace):
+    """Write `preset` to `path`: None, or why not, naming the file."""
+    try:
+        _look_files.write(path, preset, replace=replace, kind=_look_files.KIND_PRESET)
+    except FileExistsError:
+        return f"{path}: is there already, and was not replaced"
+    except _look_files.StyleFileError as error:
+        return str(error)
+    return None
+
+
+def _export_presets(folder, presets):
+    """Write each (name, document) into `folder` as a `.lpreset`, named after it.
+
+    Returns the errors, each naming its file; a name there already gets a number, and
+    none of the files is overwritten.
+    """
+    os.makedirs(folder, exist_ok=True)
+    errors = []
+    for name, document in presets:
+        file_name = _look_files.file_name(name, folder, kind=_look_files.KIND_PRESET)
+        path = os.path.join(folder, file_name)
+        try:
+            _look_files.write(
+                path, _look_files.Preset(name, document), kind=_look_files.KIND_PRESET
+            )
+        except FileExistsError:
+            errors.append(f"{path}: is there already")
+        except _look_files.StyleFileError as error:
+            errors.append(str(error))
+    return errors
 
 
 def _trash(path):

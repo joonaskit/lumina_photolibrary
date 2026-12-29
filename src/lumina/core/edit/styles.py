@@ -3,7 +3,7 @@
 A style is a preset document (`params.preset`) of the look sections only, every one of
 them, so applying a style replaces whatever look the edit had, another style's too, and
 leaves the exposure, white balance, detail, profile, framing and masks alone. They are
-files shipped with Lumina (`style_files`, #170) rather than stored, so a later Lumina can
+files shipped with Lumina (`look_files`, #170) rather than stored, so a later Lumina can
 tune them; an edit keeps the numbers a style gave it, not the style's name, so a photo
 never changes by itself.
 
@@ -16,7 +16,7 @@ the look the edit had before it. The result is ordinary numbers; the amount is n
 import numpy as np
 
 from lumina.core.edit import curves, params
-from lumina.core.edit.style_files import LOOK, Style, built_in
+from lumina.core.edit.look_files import LOOK, Style, built_in
 
 __all__ = ["LOOK", "STYLES", "Style", "blend", "style"]
 
