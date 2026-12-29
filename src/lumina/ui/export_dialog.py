@@ -128,7 +128,7 @@ class ExportDialog(QDialog):
         self.watermark_group.setChecked(False)
         watermark_layout = QFormLayout(self.watermark_group)
         watermark_layout.setSpacing(style.px(10))
-        
+
         # Text or Image radio buttons
         watermark_type = QWidget()
         watermark_type_layout = QHBoxLayout(watermark_type)
@@ -139,12 +139,12 @@ class ExportDialog(QDialog):
         watermark_type_layout.addWidget(self.watermark_text_radio)
         watermark_type_layout.addWidget(self.watermark_image_radio)
         watermark_layout.addRow("Type", watermark_type)
-        
+
         # Text input
         self.watermark_text = QLineEdit()
         self.watermark_text.setPlaceholderText("Enter watermark text")
         watermark_layout.addRow("Text", self.watermark_text)
-        
+
         # Image file chooser
         watermark_image_widget = QWidget()
         watermark_image_layout = QHBoxLayout(watermark_image_widget)
@@ -156,7 +156,7 @@ class ExportDialog(QDialog):
         watermark_image_layout.addWidget(self.watermark_image_path, 1)
         watermark_image_layout.addWidget(self.watermark_image_browse)
         watermark_layout.addRow("Image", watermark_image_widget)
-        
+
         # Corner selection
         self.watermark_corner = QComboBox()
         self.watermark_corner.addItem("Top Left", "top_left")
@@ -166,7 +166,7 @@ class ExportDialog(QDialog):
         self.watermark_corner.addItem("Centre", "centre")
         self.watermark_corner.setCurrentIndex(3)  # Default to bottom right
         watermark_layout.addRow("Corner", self.watermark_corner)
-        
+
         # Size slider
         self.watermark_size = QSlider(Qt.Orientation.Horizontal)
         self.watermark_size.setRange(1, 100)
@@ -174,7 +174,7 @@ class ExportDialog(QDialog):
         self.watermark_size.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.watermark_size.setTickInterval(10)
         watermark_layout.addRow("Size (%)", self.watermark_size)
-        
+
         # Opacity slider
         self.watermark_opacity = QSlider(Qt.Orientation.Horizontal)
         self.watermark_opacity.setRange(0, 100)
@@ -182,27 +182,27 @@ class ExportDialog(QDialog):
         self.watermark_opacity.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.watermark_opacity.setTickInterval(10)
         watermark_layout.addRow("Opacity (%)", self.watermark_opacity)
-        
+
         # Colour selection for text
         self.watermark_colour = QComboBox()
         self.watermark_colour.addItem("White", "white")
         self.watermark_colour.addItem("Black", "black")
         watermark_layout.addRow("Colour", self.watermark_colour)
-        
+
         # Margin
         self.watermark_margin = QSpinBox()
         self.watermark_margin.setRange(0, 200)
         self.watermark_margin.setValue(20)
         self.watermark_margin.setSuffix(" px")
         watermark_layout.addRow("Margin", self.watermark_margin)
-        
+
         form.addRow(self.watermark_group)
-        
+
         # Connect signals
         self.watermark_text_radio.toggled.connect(self._on_watermark_type_changed)
         self.watermark_image_radio.toggled.connect(self._on_watermark_type_changed)
         self._on_watermark_type_changed()
-        
+
         folder = QWidget()
         folder_row = QHBoxLayout(folder)
         folder_row.setContentsMargins(0, 0, 0, 0)
@@ -272,7 +272,7 @@ class ExportDialog(QDialog):
         self.size_mode.currentIndexChanged.connect(self._show_preset)
         self.long_side.valueChanged.connect(self._show_preset)
         self.template.textChanged.connect(self._show_preset)
-        
+
         # Load saved watermark choices
         self.watermark_group.setChecked(choices.get("watermark_enabled", False))
         if choices.get("watermark_type") == "image":
@@ -430,14 +430,14 @@ class ExportDialog(QDialog):
         folder = QFileDialog.getExistingDirectory(self, "Export to Folder", self.folder.text())
         if folder:
             self.folder.setText(folder)
-    
+
     def _choose_watermark_image(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "Select Watermark Image", "", "PNG Images (*.png)"
         )
         if path:
             self.watermark_image_path.setText(path)
-    
+
     def _on_watermark_type_changed(self):
         is_text = self.watermark_text_radio.isChecked()
         self.watermark_text.setEnabled(is_text)
@@ -453,8 +453,18 @@ class ExportDialog(QDialog):
             quality=self.quality.value(),
             max_side=self.long_side.value() if self.size_mode.currentData() else None,
             name_template=self.template.text() if self.batch else DEFAULT_TEMPLATE,
-            watermark_text=self.watermark_text.text() if watermark_enabled and self.watermark_text_radio.isChecked() else "",
-            watermark_image=self.watermark_image_path.text() if watermark_enabled and self.watermark_image_radio.isChecked() and self.watermark_image_path.text() else None,
+            watermark_text=(
+                self.watermark_text.text()
+                if watermark_enabled and self.watermark_text_radio.isChecked()
+                else ""
+            ),
+            watermark_image=(
+                self.watermark_image_path.text()
+                if watermark_enabled
+                and self.watermark_image_radio.isChecked()
+                and self.watermark_image_path.text()
+                else None
+            ),
             watermark_corner=self.watermark_corner.currentData(),
             watermark_size=self.watermark_size.value() / 100.0,
             watermark_opacity=self.watermark_opacity.value() / 100.0,

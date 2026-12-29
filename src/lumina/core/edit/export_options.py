@@ -68,16 +68,25 @@ class ExportOptions:
         error = template_error(self.name_template)
         if error:
             raise ValueError(error)
-        if self.watermark_corner not in ("top_left", "top_right", "bottom_left", "bottom_right", "centre"):
+        valid_corners = ("top_left", "top_right", "bottom_left", "bottom_right", "centre")
+        if self.watermark_corner not in valid_corners:
             raise ValueError(f"unknown watermark corner {self.watermark_corner!r}")
         if not (0.0 <= self.watermark_size <= 1.0):
-            raise ValueError(f"watermark_size must be between 0 and 1, got {self.watermark_size}")
+            raise ValueError(
+                f"watermark_size must be between 0 and 1, got {self.watermark_size}"
+            )
         if not (0.0 <= self.watermark_opacity <= 1.0):
-            raise ValueError(f"watermark_opacity must be between 0 and 1, got {self.watermark_opacity}")
+            raise ValueError(
+                f"watermark_opacity must be between 0 and 1, got {self.watermark_opacity}"
+            )
         if self.watermark_margin < 0:
-            raise ValueError(f"watermark_margin must be non-negative, got {self.watermark_margin}")
+            raise ValueError(
+                f"watermark_margin must be non-negative, got {self.watermark_margin}"
+            )
         if self.watermark_colour not in ("black", "white"):
-            raise ValueError(f"watermark_colour must be 'black' or 'white', got {self.watermark_colour!r}")
+            raise ValueError(
+                f"watermark_colour must be 'black' or 'white', got {self.watermark_colour!r}"
+            )
 
     def to_dict(self):
         return asdict(self)
@@ -114,7 +123,9 @@ _USABLE = {
     "name_template": lambda value: isinstance(value, str) and template_error(value) is None,
     "watermark_text": lambda value: isinstance(value, str),
     "watermark_image": lambda value: value is None or isinstance(value, str),
-    "watermark_corner": lambda value: value in ("top_left", "top_right", "bottom_left", "bottom_right", "centre"),
+    "watermark_corner": lambda value: value in (
+        "top_left", "top_right", "bottom_left", "bottom_right", "centre"
+    ),
     "watermark_size": lambda value: isinstance(value, (int, float)) and 0.0 <= value <= 1.0,
     "watermark_opacity": lambda value: isinstance(value, (int, float)) and 0.0 <= value <= 1.0,
     "watermark_margin": lambda value: _whole(value) and value >= 0,

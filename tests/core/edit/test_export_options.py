@@ -200,7 +200,7 @@ def test_watermark_round_trip_through_json():
         watermark_colour="black"
     )
     options.check()
-    
+
     restored = ExportOptions.from_dict(json.loads(json.dumps(options.to_dict())))
     assert restored == options
 
@@ -212,7 +212,7 @@ def test_watermark_image_round_trip():
         watermark_corner="centre"
     )
     options.check()
-    
+
     restored = ExportOptions.from_dict(json.loads(json.dumps(options.to_dict())))
     assert restored.watermark_image == "/path/to/watermark.png"
     assert restored.watermark_corner == "centre"
@@ -244,23 +244,23 @@ def test_watermark_check_validation():
         watermark_margin=10,
         watermark_colour="black"
     ).check()
-    
+
     # Invalid corner
     with pytest.raises(ValueError, match="unknown watermark corner"):
         ExportOptions(watermark_corner="invalid").check()
-    
+
     # Invalid size
     with pytest.raises(ValueError, match="watermark_size"):
         ExportOptions(watermark_size=2.0).check()
-    
+
     # Invalid opacity
     with pytest.raises(ValueError, match="watermark_opacity"):
         ExportOptions(watermark_opacity=1.5).check()
-    
+
     # Invalid margin
     with pytest.raises(ValueError, match="watermark_margin"):
         ExportOptions(watermark_margin=-5).check()
-    
+
     # Invalid colour
     with pytest.raises(ValueError, match="watermark_colour"):
         ExportOptions(watermark_colour="red").check()
