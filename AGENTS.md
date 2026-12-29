@@ -78,6 +78,13 @@ These are requirements, not guidelines. Any change touching files, the DB or exp
 - Tests run against `tmp_path` and small generated sample files; never touch the real home directory or a real photo library. Real CR3 samples stay out of git (see above).
 - No network calls except the optional first-run model download.
 
+## Workflow limits
+
+- Timebox exploration: after writing the plan, make the first edit within 10 tool calls.
+- Do not re-read a file unless it changed or a specific detail is missing.
+- Record files read and findings in the scratchpad; consult that before reading again.
+- If exploration exceeds the budget, stop and ask a specific question.
+
 ## Agent skills
 
 ### Issue tracker
