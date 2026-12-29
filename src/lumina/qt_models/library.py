@@ -102,7 +102,7 @@ def _photo_name(db, photo_id):
 
 
 class _Writer:
-    """The one thread the window's writes (flags, ratings, keywords, collections, edits,
+    """The one thread the window's writes (flags, ratings, labels, keywords, collections, edits,
     copies, stacks, presets) run on, with a connection of its own: a write that waits
     for a scan's write lock waits here, not in the window. Writes run in the order they
     were queued."""
@@ -520,7 +520,7 @@ class LibraryService(QObject):
         self.settle()
         return self.db.derived_of(photo_id)
 
-    # Flags and ratings
+    # Flags, ratings and colour labels
 
     def set_flags(self, flags):
         """{photo id: flag}. The grid's model keeps its rows up to date itself."""
@@ -537,6 +537,14 @@ class LibraryService(QObject):
     def ratings(self, ids):
         self.settle()
         return self.db.ratings(ids)
+
+    def set_labels(self, labels):
+        """{photo id: colour label, "" for none}."""
+        self._write(lambda db: db.set_labels(labels), lambda _: self.sidecars_due())
+
+    def labels(self, ids):
+        self.settle()
+        return self.db.labels(ids)
 
     # Keywords
 

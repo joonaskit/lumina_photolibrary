@@ -127,7 +127,8 @@ class PhotosStore:
             "p.stack_id, p.stack_position, COALESCE(s.collapsed, 1), h.score, "
             # The newest, should a name have been made twice (as `derived_at` has it)
             "(SELECT d.kind FROM derived d WHERE d.volume_id = p.volume_id AND d.path = p.path "
-            "ORDER BY d.id DESC LIMIT 1), p.added_at, p.size, p.model, p.lens "
+            "ORDER BY d.id DESC LIMIT 1), p.added_at, p.size, p.model, p.lens, "
+            "p.label "
             f"FROM photos p JOIN volumes v ON v.id = p.volume_id "
             "LEFT JOIN stacks s ON s.id = p.stack_id "
             "LEFT JOIN sharpness h ON h.content_id = p.content_id "
@@ -159,6 +160,7 @@ class PhotosStore:
                 # Few distinct names, held once however many photos have them
                 model=sys.intern(r[19]) if r[19] is not None else None,
                 lens=sys.intern(r[20]) if r[20] is not None else None,
+                label=r[21],
             )
             for r in rows
         ]

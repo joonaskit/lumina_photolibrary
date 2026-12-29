@@ -10,11 +10,11 @@ With a search (a text, or "like this photo"), the same rows are shown ranked by 
 SearchService, best first, and only those that match. The search is run again when
 the rows are read again and while indexing makes more photos findable.
 
-Year, camera, lens, flags (thumbs up or down), ratings (stars) and keywords narrow what
-is shown here, not in the query, so that flagging and rating are instant and a photo
+Year, camera, lens, flags (thumbs up or down), ratings (stars), colour labels and
+keywords narrow what is shown here, not in the query, so that marking is instant and a photo
 flagged or rated out of the view stays until the user moves on (`settle`): a photo given
 a thumbs down while thumbs-down photos are hidden does not vanish under the pointer.
-Changes of flags, ratings and keywords can be undone, in one order, for any photo, also
+Changes of flags, ratings, labels and keywords can be undone, in one order, for any photo, also
 one no longer shown.
 
 How many cells each choice of each filter would show is counted on a worker
@@ -32,7 +32,7 @@ from PySide6.QtCore import QAbstractListModel, QMimeData, QModelIndex, Qt, QTime
 from lumina.core import db as dbm
 from lumina.core import keywords as keywordm
 from lumina.core import order, sharpness
-from lumina.core.dbtypes import BY_TIME
+from lumina.core.dbtypes import BY_TIME, NO_LABEL
 from lumina.qt_models import filtering, workers
 
 # With BLURRY and UNEDITED, the filters' values for those who set them
@@ -66,6 +66,8 @@ STACK_ROLE = Qt.ItemDataRole.UserRole + 9
 COPY_ROLE = Qt.ItemDataRole.UserRole + 10
 # The kind of merge (dbm.HDR or dbm.PANORAMA) that made the photo, or None
 DERIVED_ROLE = Qt.ItemDataRole.UserRole + 11
+# The photo's colour label (one of dbtypes.LABELS), or "" for none
+LABEL_ROLE = Qt.ItemDataRole.UserRole + 12
 
 # What a drag of photos from the grid carries: the photo ids as JSON
 PHOTOS_MIME = "application/x-lumina-photos"
@@ -75,13 +77,23 @@ SHOW, DIM, HIDE = "show", "dim", filtering.HIDE
 
 # While indexing, a search is run again at most this often, in seconds
 _RESEARCH_EVERY = 3.0
-# Flag and rating changes that can be undone
+# Flag, rating, label and keyword changes that can be undone
 _HISTORY = 200
 # Edits saved for more photos than this make the grid read its rows again
 _EDITS_IN_PLACE = 50
 # The service's methods that read and write a field of many photos
-_READ = {"flag": "flags", "rating": "ratings", "keywords": "photo_keywords"}
-_WRITE = {"flag": "set_flags", "rating": "set_ratings", "keywords": "set_photo_keywords"}
+_READ = {
+    "flag": "flags",
+    "rating": "ratings",
+    "label": "labels",
+    "keywords": "photo_keywords",
+}
+_WRITE = {
+    "flag": "set_flags",
+    "rating": "set_ratings",
+    "label": "set_labels",
+    "keywords": "set_photo_keywords",
+}
 STARS = (1, 2, 3, 4, 5)
 
 TEXT, SIMILAR = "text", "similar"
@@ -103,7 +115,7 @@ class LibraryModel(QAbstractListModel):
     loading_changed = Signal(bool)
     # The search changed, or its results came
     search_changed = Signal()
-    # Flags or ratings were set, undone or redone: what can be undone changed
+    # Flags, ratings or labels were set, undone or redone: what can be undone changed
     flags_changed = Signal()
     # {filter: {choice: cells the grid would show with it}}, as filtering.count gives
     counts_changed = Signal(object)
@@ -129,6 +141,8 @@ class LibraryModel(QAbstractListModel):
         # NOT_RATED for photos without stars, or a number of stars for those with that
         # many or more, or None for any
         self.rating_filter = None
+        # A colour label to show only, dbtypes.NO_LABEL for photos without one, or None for any
+        self.label_filter = None
         # A keyword path to show only the photos given it or one below it, or None for any
         self.keyword_filter = None
         self.rejected = DIM
@@ -155,7 +169,7 @@ class LibraryModel(QAbstractListModel):
         # Photos flagged or rated out of the view, shown until the user moves on
         self._kept = set()
         # Changes that can be undone: (field, {photo id: value it had}) with field "flag",
-        # "rating" or "keywords" (the ids of its keywords)
+        # "rating", "label" or "keywords" (the ids of its keywords)
         self._undo = []
         self._redo = []
         self._loading = False
@@ -493,6 +507,7 @@ class LibraryModel(QAbstractListModel):
             and self._edit_passes(photo)
             and self._merge_passes(photo)
             and self._rating_passes(photo)
+            and (self.label_filter is None or photo.label == self.label_filter)
             and self._keyword_passes(photo)
             and self._sharpness_passes(photo)
         )
@@ -590,6 +605,7 @@ class LibraryModel(QAbstractListModel):
             "lens": lens,
             "flag": self.flag_filter,
             "rating": self.rating_filter,
+            "label": self.label_filter,
             "edit": self.edit_filter,
             "merge": self.merge_filter,
             "sharpness": self.sharpness_filter,
@@ -671,6 +687,14 @@ class LibraryModel(QAbstractListModel):
             self._kept.clear()
             self._show(self._compose(), reset=False)
 
+    def set_label_filter(self, label):
+        """Show only photos with the colour label `label`, those without one (NO_LABEL),
+        or any (None)."""
+        if label != self.label_filter:
+            self.label_filter = label
+            self._kept.clear()
+            self._show(self._compose(), reset=False)
+
     def set_keyword_filter(self, path):
         """Show only the photos given keyword `path` or one below it, or any (None)."""
         if path != self.keyword_filter:
@@ -708,6 +732,9 @@ class LibraryModel(QAbstractListModel):
 
     def rating(self, row):
         return self._rows[row].rating
+
+    def label(self, row):
+        return self._rows[row].label
 
     def copies(self, row):
         """How many virtual copies `row`'s photo has."""
@@ -807,6 +834,12 @@ class LibraryModel(QAbstractListModel):
         None for no change."""
         return self._toggle("rating", rows, stars, 0)
 
+    def toggle_label(self, rows, label):
+        """Give the photos of `rows` the colour `label` (NO_LABEL clears); when they all
+        have it already, clear it, as pressing the key again does. Returns the label given,
+        or None for no change."""
+        return self._toggle("label", rows, label, NO_LABEL)
+
     def _toggle(self, field, rows, value, none):
         photos = [self._rows[row] for row in rows if 0 <= row < len(self._rows)]
         if not photos:
@@ -839,15 +872,15 @@ class LibraryModel(QAbstractListModel):
         return bool(self._redo)
 
     def undo_flags(self):
-        """Put back what the last change of flags or ratings changed. Returns how many
-        photos it set."""
+        """Put back what the last change of flags, ratings, labels or keywords changed. Returns
+        how many photos it set."""
         return self._step_history(self._undo, self._redo)
 
     def redo_flags(self):
         return self._step_history(self._redo, self._undo)
 
     def last_change(self):
-        """What undo would undo, "flag", "rating" or "keywords", or None."""
+        """What undo would undo, "flag", "rating", "label" or "keywords", or None."""
         return self._undo[-1][0] if self._undo else None
 
     def _step_history(self, source, target):
@@ -952,6 +985,8 @@ class LibraryModel(QAbstractListModel):
             return photo.flag
         if role == RATING_ROLE:
             return photo.rating
+        if role == LABEL_ROLE:
+            return photo.label
         if role == KEYWORDS_ROLE:
             return self.keywords(index.row())
         if role == DAMAGE_ROLE:

@@ -58,6 +58,7 @@ _ROWS = (
         (
             ("rating", "Rating"),
             ("flag", "Flag"),
+            ("label", "Label"),
             ("keywords", "Keywords"),
             ("collections", "Collections"),
             ("edit", "Edit"),
@@ -156,6 +157,7 @@ def describe(info):
         "gps": position,
         "rating": stars.text(photo.rating) or "None",
         "flag": _FLAGS.get(photo.flag, "None"),
+        "label": photo.label.capitalize() or "None",
         "keywords": "\n".join(info.keywords) or None,
         "collections": "\n".join(info.collections) or None,
         "edit": "Edited" if info.edited else "Not edited",

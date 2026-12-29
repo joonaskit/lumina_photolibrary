@@ -662,6 +662,30 @@ def test_ratings_are_kept_and_read_back_apart_from_flags(library):
     assert library.ratings([ids["p/a.jpg"]]) == {ids["p/a.jpg"]: 5}
 
 
+def test_colour_labels_are_kept_apart_from_flags_and_stars(library):
+    volume = library.volume_id("uuid:A")
+    folder = library.add_folder("uuid:A", "p")
+    ids = add_photos(library, folder, volume, ["p/a.jpg", "p/b.jpg"])
+    a, b = ids["p/a.jpg"], ids["p/b.jpg"]
+
+    library.set_labels({a: "red"})
+    library.set_ratings({a: 3})
+    library.mark_missing([a])
+
+    assert {photo.id: (photo.label, photo.rating) for photo in library.photos()} == {
+        a: ("red", 3),
+        b: ("", 0),
+    }
+    assert library.photo(a).label == "red"
+    assert library.labels([a, b, 999]) == {a: "red", b: ""}
+    # Its sidecar is out of date
+    assert library.photo(a).changed_at is not None and library.photo(b).changed_at is None
+    for bad in ("orange", "Red", None, 1):
+        with pytest.raises(ValueError):
+            library.set_labels({a: bad})
+    assert library.labels([a]) == {a: "red"}
+
+
 def test_ratings_are_read_for_more_photos_than_sqlite_takes_at_once(library):
     volume = library.volume_id("uuid:A")
     folder = library.add_folder("uuid:A", "p")

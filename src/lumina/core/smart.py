@@ -22,6 +22,8 @@ class SmartQuery:
     flag: int | None = None
     # 0 for no stars, else that many stars or more
     rating: int | None = None
+    # A colour label (dbtypes.LABELS), or "" for the photos without one
+    label: str | None = None
     # "edited" or "unedited"
     edit: str | None = None
     # "merged" (HDR or panorama), "hdr", "panorama" or "not_merged"; a virtual copy of a
@@ -53,8 +55,8 @@ class SmartQuery:
 
     def passes(self, photo, keyword_paths):
         """Whether `photo` (a PhotoRow) is picked by the part that is not the database's:
-        flag, stars, edit, merge and keyword. `keyword_paths` is {keyword id: path}. The search
-        text is not tested here: it ranks, and sharpness needs the photo's stack."""
+        flag, stars, label, edit, merge and keyword. `keyword_paths` is {keyword id: path}. The
+        search text is not tested here: it ranks, and sharpness needs the photo's stack."""
         if self.flag is not None and photo.flag != self.flag:
             return False
         if self.rating is not None:
@@ -62,6 +64,8 @@ class SmartQuery:
                 return False
             if self.rating and photo.rating < self.rating:
                 return False
+        if self.label is not None and photo.label != self.label:
+            return False
         if self.edit is not None and (photo.edited is not None) != (self.edit == "edited"):
             return False
         if self.merge is not None and not _merge_passes(self.merge, photo.derived):

@@ -1,9 +1,9 @@
 """The XMP sidecar: a `.xmp` file beside a photo (`IMG_0001.CR3.xmp`, so a photo's RAW and
 JPEG never share one) holding what Lumina keeps of it in its database: the edits, the flag,
-the stars and the keywords.
+the stars, the colour label and the keywords.
 
-The standard parts, `xmp:Rating` and `dc:subject`, are for other programs. Lumina reads
-back only its own, in a namespace of its own (`lumina:`): there is no promise of `crs:`
+The standard parts, `xmp:Rating`, `xmp:Label` and `dc:subject`, are for other programs.
+Lumina reads back only its own, in a namespace of its own (`lumina:`): there is no promise of `crs:`
 compatibility with Adobe's, and an `.xmp` that does not carry our namespace is another
 program's: never read as ours, and never written over.
 
@@ -45,6 +45,8 @@ class SidecarState:
     updated: float
     flag: int = 0
     rating: int = 0
+    # A colour (dbtypes.LABELS), or "" for none
+    label: str = ""
     # Keyword paths (core/keywords.py)
     keywords: tuple[str, ...] = ()
     # ((copy number, parameters JSON), ...): 0 is the photo's own edit
@@ -68,6 +70,9 @@ def build(state):
     description = ET.SubElement(rdf, _q(_RDF, "Description"))
     description.set(_q(_RDF, "about"), "")
     description.set(_q(_XMP, "Rating"), str(state.rating))
+    if state.label:
+        # The colour's English name, as Lightroom writes it
+        description.set(_q(_XMP, "Label"), state.label.capitalize())
     description.set(_q(NAMESPACE, "Version"), str(VERSION))
     description.set(_q(NAMESPACE, "Updated"), repr(float(state.updated)))
     description.set(_q(NAMESPACE, "Flag"), str(state.flag))
@@ -156,6 +161,7 @@ def _state(description, path):
         updated=number("Updated", float, 0.0),
         flag=number("Flag", int, 0),
         rating=_rating(description),
+        label=description.get(_q(_XMP, "Label"), "").casefold(),
         keywords=tuple(keywords),
         edits=tuple(sorted(edits)),
     )

@@ -1,6 +1,6 @@
 """Keeping the XMP sidecars (core/xmp.py) in step with the database, both ways.
 
-Writing: a photo whose flag, stars, keywords or edits changed since its sidecar was
+Writing: a photo whose flag, stars, label, keywords or edits changed since its sidecar was
 written (`Library.sidecar_pending`) gets a new one. The database says what is out of date,
 so a quit or a crash in the middle resumes by itself. A photo on a drive that is not
 connected waits; a folder that cannot be written to, or another program's `.xmp` in the

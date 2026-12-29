@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from lumina.core.dbtypes import PICKED, REJECTED, UNFLAGGED
+from lumina.core.dbtypes import LABELS, NO_LABEL, PICKED, REJECTED, UNFLAGGED
 from lumina.integration import style
 from lumina.qt_models.about import AboutService
 from lumina.qt_models.develop import DevelopSession
@@ -34,11 +34,12 @@ from lumina.qt_models.library_model import (
     DERIVED_ROLE,
     DIMMED_ROLE,
     FLAG_ROLE,
+    LABEL_ROLE,
     RATING_ROLE,
     STACK_ROLE,
     LibraryModel,
 )
-from lumina.ui import badges, damage, flags, settings, shortcuts, stars
+from lumina.ui import badges, damage, flags, labels, settings, shortcuts, stars
 from lumina.ui.camera import CameraBar
 from lumina.ui.controllers.browser import Browser
 from lumina.ui.controllers.collecting import Collecting
@@ -210,10 +211,11 @@ class _CellDelegate(QStyledItemDelegate):
 
     def paint(self, painter, option, index):
         """The cell, greyed out for a dimmed thumbs-down photo, its flag's badge on the
-        photo's bottom right corner, its stars on the bottom left and a warning on the
-        top right when its raw data may be damaged, and the number of its virtual copies on
-        the top left, after its stack's."""
+        photo's bottom right corner, its stars on the bottom left, its label's dot above
+        the flag and a warning on the top right when its raw data may be damaged, and the
+        number of its virtual copies on the top left, after its stack's."""
         flag, rating = index.data(FLAG_ROLE), index.data(RATING_ROLE)
+        label = index.data(LABEL_ROLE)
         damaged = index.data(DAMAGE_ROLE)
         virtual, stacked = index.data(COPIES_ROLE), index.data(STACK_ROLE)
         # A virtual copy's cell has its own number on the badge, the photo's the count
@@ -231,6 +233,7 @@ class _CellDelegate(QStyledItemDelegate):
         if (
             flag not in flags.COLOURS
             and not rating
+            and not label
             and not damaged
             and not virtual
             and not stacked
@@ -240,6 +243,7 @@ class _CellDelegate(QStyledItemDelegate):
         if flag in flags.COLOURS:
             flags.paint_badge(painter, corners, flag)
         stars.paint_stars(painter, corners, rating or 0)
+        labels.paint_dot(painter, corners, label)
         if damaged:
             damage.paint_badge(painter, corners)
         # Top left, side by side: the stack, the virtual copies, then the merge's
@@ -322,12 +326,13 @@ class MainWindow(QMainWindow):
                 self.next_action,
                 self.undo_action,
                 self.redo_action,
-                # The flags and the stars of the photo being edited; their Undo is the grid's
-                # and the viewer's, the Develop view's is the edit's
+                # The flags, the stars and the label of the photo being edited; their Undo
+                # is the grid's and the viewer's, the Develop view's is the edit's
                 self.pick_action,
                 self.reject_action,
                 self.unflag_action,
                 *self.rate_actions,
+                *self.label_actions.values(),
                 *self.zoom_actions,
                 *self.settings_actions,
                 *self.copy_actions,
@@ -402,6 +407,7 @@ class MainWindow(QMainWindow):
                 reject=self.reject_action,
                 unflag=self.unflag_action,
                 rate=self.rate_actions,
+                label=self.label_actions,
                 undo_flag=self.undo_flag_action,
                 redo_flag=self.redo_flag_action,
             ),
@@ -564,6 +570,7 @@ class MainWindow(QMainWindow):
         self.filters.save_requested.connect(lambda: self.collecting.new_smart_collection())
         self.filters.flag_changed.connect(browser.set_flag_filter)
         self.filters.rating_changed.connect(browser.set_rating_filter)
+        self.filters.label_changed.connect(browser.set_label_filter)
         self.filters.edit_changed.connect(browser.set_edit_filter)
         self.filters.merge_changed.connect(browser.set_merge_filter)
         self.filters.sharpness_changed.connect(browser.set_sharpness_filter)
@@ -834,10 +841,10 @@ class MainWindow(QMainWindow):
         self.unflag_action.setShortcut(QKeySequence(Qt.Key.Key_U))
         self.unflag_action.triggered.connect(lambda: self.culling.flag_photos(UNFLAGGED))
         # In the grid and the viewer; the Develop view's Undo is its edit's
-        self.undo_flag_action = QAction("Undo Flag, Rating or Keywords", self)
+        self.undo_flag_action = QAction("Undo Flag, Rating, Label or Keywords", self)
         self.undo_flag_action.setShortcut(QKeySequence.StandardKey.Undo)
         self.undo_flag_action.triggered.connect(lambda: self.culling.undo_flags())
-        self.redo_flag_action = QAction("Redo Flag, Rating or Keywords", self)
+        self.redo_flag_action = QAction("Redo Flag, Rating, Label or Keywords", self)
         self.redo_flag_action.setShortcut(QKeySequence.StandardKey.Redo)
         self.redo_flag_action.triggered.connect(lambda: self.culling.redo_flags())
         # 1 to 5 stars, 0 for none; the same key again clears it
@@ -852,6 +859,18 @@ class MainWindow(QMainWindow):
                 lambda _on=False, stars=number: self.culling.rate_photos(stars)
             )
             self.rate_actions.append(action)
+        # A colour label each, and none; the same key again clears it
+        self.label_actions = {}
+        for label in (*LABELS, NO_LABEL):
+            action = QAction(f"{label.capitalize() or 'No'} Label", self)
+            action.setIcon(labels.icon(label, self.devicePixelRatioF()))
+            action.setCheckable(label != NO_LABEL)
+            if label in labels.KEYS:
+                action.setShortcut(QKeySequence(labels.KEYS[label]))
+            action.triggered.connect(
+                lambda _on=False, label=label: self.culling.label_photos(label)
+            )
+            self.label_actions[label] = action
         self.keywords_action = QAction("Keywords…", self)
         self.keywords_action.setShortcut(QKeySequence(Qt.Key.Key_K))
         self.keywords_action.setToolTip("Give the photos keywords, or take them off (K)")
@@ -862,6 +881,7 @@ class MainWindow(QMainWindow):
             self.reject_action,
             self.unflag_action,
             *self.rate_actions,
+            *self.label_actions.values(),
             self.undo_flag_action,
             self.redo_flag_action,
         )
@@ -1257,6 +1277,11 @@ class MainWindow(QMainWindow):
             rating.addAction(action)
         rating.addSeparator()
         rating.addAction(self.rate_actions[0])
+        label = menu.addMenu("Label")
+        for name in LABELS:
+            label.addAction(self.label_actions[name])
+        label.addSeparator()
+        label.addAction(self.label_actions[NO_LABEL])
         menu.addSeparator()
         menu.addAction(self.make_copy_action)
         if not in_grid and self.copies.copy_to_delete() is not None:

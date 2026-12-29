@@ -1,21 +1,21 @@
-"""Culling: thumbs up and down, stars, and undoing them, for the photo shown or the ones
-chosen in the grid."""
+"""Culling: thumbs up and down, stars, colour labels, and undoing them, for the photo shown
+or the ones chosen in the grid."""
 
 from PySide6.QtCore import QObject, Signal
 
-from lumina.core.dbtypes import PICKED, REJECTED
-from lumina.ui import settings, shortcuts, stars
+from lumina.core.dbtypes import NO_LABEL, PICKED, REJECTED
+from lumina.ui import labels, settings, shortcuts, stars
 from lumina.ui.window_common import _GRID, _NO_PHOTO, _VIEWER, FLAG_NAMES
 
 
 class Culling(QObject):
-    # A flag or rating given or cleared, in words: "IMG_1.CR3  ·  ★★★"
+    # A flag, rating or label given or cleared, in words: "IMG_1.CR3  ·  ★★★"
     marked = Signal(str)
 
     def __init__(self, nav, model, actions, rating_bar, messages, parent=None):
         """`actions` has the window's pick, reject, unflag, rate (a list, 0 to 5 stars),
-        undo_flag and redo_flag actions; `rating_bar` is the toolbar's StarRating and
-        `messages` the window's status bar."""
+        label ({label: action}), undo_flag and redo_flag actions; `rating_bar` is the
+        toolbar's StarRating and `messages` the window's status bar."""
         super().__init__(parent)
         self.nav = nav
         self.model = model
@@ -57,8 +57,22 @@ class Culling(QObject):
             self.nav.step(1)
         self._changed()
 
+    def label_photos(self, label):
+        """The colour `label` (NO_LABEL for none) for the photo shown, or the ones chosen in
+        the grid; when they have it already, clear it."""
+        page = self.nav.page()
+        rows = self.nav.chosen_rows()
+        name = self._name(rows)
+        given = self.model.toggle_label(rows, label) if rows else None
+        if given is not None:
+            self.marked.emit(f"{name}  ·  {labels.text(given) or 'No label'}")
+        if given and page == _VIEWER and settings.advance_after_flag():
+            self.nav.step(1)
+        self._changed()
+
     def undo_flags(self):
-        what = {"rating": "Rating", "keywords": "Keywords"}.get(self.model.last_change(), "Flag")
+        names = {"rating": "Rating", "label": "Label", "keywords": "Keywords"}
+        what = names.get(self.model.last_change(), "Flag")
         if self.model.undo_flags():
             self.messages.showMessage(f"{what} change undone", 3000)
         self._changed()
@@ -82,6 +96,11 @@ class Culling(QObject):
         for number, action in enumerate(actions.rate[1:], 1):
             action.setCheckable(True)
             action.setChecked(given_stars == {number})
+        given_labels = {self.model.label(row) for row in rows}
+        for label, action in actions.label.items():
+            shortcuts.enable(action, bool(rows), _NO_PHOTO)
+            if label != NO_LABEL:
+                action.setChecked(given_labels == {label})
         # Photos that differ show no stars, as neither flag button shows as set
         self.rating_bar.setEnabled(bool(rows))
         self.rating_bar.set_rating(next(iter(given_stars)) if len(given_stars) == 1 else 0)
