@@ -65,15 +65,15 @@ class StyleDialog(QDialog):
         self._note.setVisible(name in self._taken)
 
 
-def ask_on_clash(parent):
-    """`ask(name)` for a style coming in with the name of one of the user's: "replace",
-    "keep" (both) or "skip", asked in a message box."""
+def ask_on_clash(parent, word="style"):
+    """`ask(name)` for a style or preset coming in with the name of one of the user's:
+    "replace", "keep" (both) or "skip", asked in a message box."""
 
     def ask(name):
         box = QMessageBox(parent)
-        box.setWindowTitle("Style Already There")
+        box.setWindowTitle(f"{word.capitalize()} Already There")
         box.setIcon(QMessageBox.Icon.Question)
-        box.setText(f"You have a style called “{name}” already.")
+        box.setText(f"You have a {word} called “{name}” already.")
         box.setInformativeText("Replace it with this one, keep both, or skip this one?")
         replace = box.addButton("Replace", QMessageBox.ButtonRole.DestructiveRole)
         keep = box.addButton("Keep Both", QMessageBox.ButtonRole.AcceptRole)

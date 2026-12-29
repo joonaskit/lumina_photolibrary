@@ -1443,6 +1443,38 @@ def combo_item(combo, text):
     return index
 
 
+def test_an_imported_preset_shows_in_the_combo_and_applies_as_one_undo_step(
+    qtbot, window, monkeypatch, tmp_path
+):
+    open_editor(qtbot, window)
+    source = tmp_path / "imported.lpreset"
+    source.write_text(
+        json.dumps(
+            {
+                "kind": "lumina-preset",
+                "name": "Imported",
+                "look": {"version": 13, "exposure": 0.3},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        develop_view.QFileDialog,
+        "getOpenFileNames",
+        lambda *args, **kwargs: ([str(source)], ""),
+    )
+
+    window.develop.import_preset_button.click()
+    combo = window.develop.presets
+    qtbot.waitUntil(lambda: combo.findText("Imported") >= 0, timeout=TIMEOUT)
+    combo.activated.emit(combo.findText("Imported"))
+
+    assert window.session.params.exposure == 0.3
+    window.undo_action.trigger()
+    assert window.session.params == Params()
+    settled(qtbot, window)
+
+
 def test_the_styles_are_in_the_grid_and_the_presets_alone_in_the_combo(qtbot, window, monkeypatch):
     open_editor(qtbot, window)
     combo = window.develop.presets

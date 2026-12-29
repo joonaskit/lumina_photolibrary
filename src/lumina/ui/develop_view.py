@@ -812,6 +812,9 @@ class DevelopView(QWidget):
         session.style_file_failed.connect(
             lambda message: QMessageBox.warning(self, "Styles", message)
         )
+        session.preset_file_failed.connect(
+            lambda message: QMessageBox.warning(self, "Presets", message)
+        )
         self._sections["presets"].toggled.connect(lambda _collapsed: self._want_previews())
         self._refresh_presets()
         self._show_style_link(session.style_link())
@@ -1292,10 +1295,19 @@ class DevelopView(QWidget):
         self.presets.activated.connect(self._on_preset_chosen)
         layout.addWidget(self.presets)
         row = QHBoxLayout()
+        self.import_preset_button = QPushButton("Import Preset…")
+        self.import_preset_button.clicked.connect(self.import_presets)
+        self.export_preset_button = QPushButton("Export Preset…")
+        self.export_preset_button.clicked.connect(self.export_preset)
+        self.export_all_presets_button = QPushButton("Export All…")
+        self.export_all_presets_button.clicked.connect(self.export_all_presets)
         save = QPushButton("Save Preset…")
         save.clicked.connect(self.save_preset)
         self.delete_preset_button = QPushButton("Delete")
         self.delete_preset_button.clicked.connect(self.delete_preset)
+        row.addWidget(self.import_preset_button)
+        row.addWidget(self.export_preset_button)
+        row.addWidget(self.export_all_presets_button)
         row.addWidget(save)
         row.addWidget(self.delete_preset_button)
         layout.addLayout(row)
@@ -1930,6 +1942,8 @@ class DevelopView(QWidget):
         combo.setCurrentIndex(0)
         combo.setEnabled(bool(names))
         combo.blockSignals(False)
+        self.export_preset_button.setEnabled(bool(names))
+        self.export_all_presets_button.setEnabled(bool(names))
         self.delete_preset_button.setEnabled(bool(names))
 
     def _show_style_link(self, link):
@@ -2086,6 +2100,36 @@ class DevelopView(QWidget):
         )
         if answer == QMessageBox.StandardButton.Yes:
             self.session.delete_snapshot(chosen)
+
+    def import_presets(self):
+        paths, _filter = QFileDialog.getOpenFileNames(
+            self, "Import Presets", "", "Lumina presets (*.lpreset *.json);;All files (*)"
+        )
+        if paths:
+            self.session.import_presets(paths, ask_on_clash(self, word="preset"))
+
+    def export_preset(self):
+        """Export the combo's current preset, or one chosen from a list."""
+        name = self.presets.itemData(self.presets.currentIndex())
+        if not name:
+            names = self.session.presets()
+            if not names:
+                return
+            name, ok = QInputDialog.getItem(
+                self, "Export Preset", "Preset to export:", names, 0, False
+            )
+            if not ok or not name:
+                return
+        path, _filter = QFileDialog.getSaveFileName(
+            self, "Export Preset", f"{name}.lpreset", "Lumina presets (*.lpreset)"
+        )
+        if path:
+            self.session.export_preset(name, path, replace=os.path.exists(path))
+
+    def export_all_presets(self):
+        folder = QFileDialog.getExistingDirectory(self, "Export Presets")
+        if folder:
+            self.session.export_presets(folder)
 
     def save_preset(self):
         dialog = PresetDialog(self.session.presets(), self)
