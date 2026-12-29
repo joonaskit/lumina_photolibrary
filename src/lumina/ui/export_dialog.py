@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -18,6 +19,8 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QRadioButton,
+    QSlider,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -119,6 +122,87 @@ class ExportDialog(QDialog):
         size_row.addWidget(self.long_side)
         form.addRow("Size", size)
 
+        # Watermark group
+        self.watermark_group = QGroupBox("Watermark")
+        self.watermark_group.setCheckable(True)
+        self.watermark_group.setChecked(False)
+        watermark_layout = QFormLayout(self.watermark_group)
+        watermark_layout.setSpacing(style.px(10))
+        
+        # Text or Image radio buttons
+        watermark_type = QWidget()
+        watermark_type_layout = QHBoxLayout(watermark_type)
+        watermark_type_layout.setContentsMargins(0, 0, 0, 0)
+        self.watermark_text_radio = QRadioButton("Text")
+        self.watermark_image_radio = QRadioButton("Image")
+        self.watermark_text_radio.setChecked(True)
+        watermark_type_layout.addWidget(self.watermark_text_radio)
+        watermark_type_layout.addWidget(self.watermark_image_radio)
+        watermark_layout.addRow("Type", watermark_type)
+        
+        # Text input
+        self.watermark_text = QLineEdit()
+        self.watermark_text.setPlaceholderText("Enter watermark text")
+        watermark_layout.addRow("Text", self.watermark_text)
+        
+        # Image file chooser
+        watermark_image_widget = QWidget()
+        watermark_image_layout = QHBoxLayout(watermark_image_widget)
+        watermark_image_layout.setContentsMargins(0, 0, 0, 0)
+        self.watermark_image_path = QLineEdit()
+        self.watermark_image_path.setPlaceholderText("Select a PNG image")
+        self.watermark_image_browse = QPushButton("Browse…")
+        self.watermark_image_browse.clicked.connect(self._choose_watermark_image)
+        watermark_image_layout.addWidget(self.watermark_image_path, 1)
+        watermark_image_layout.addWidget(self.watermark_image_browse)
+        watermark_layout.addRow("Image", watermark_image_widget)
+        
+        # Corner selection
+        self.watermark_corner = QComboBox()
+        self.watermark_corner.addItem("Top Left", "top_left")
+        self.watermark_corner.addItem("Top Right", "top_right")
+        self.watermark_corner.addItem("Bottom Left", "bottom_left")
+        self.watermark_corner.addItem("Bottom Right", "bottom_right")
+        self.watermark_corner.addItem("Centre", "centre")
+        self.watermark_corner.setCurrentIndex(3)  # Default to bottom right
+        watermark_layout.addRow("Corner", self.watermark_corner)
+        
+        # Size slider
+        self.watermark_size = QSlider(Qt.Orientation.Horizontal)
+        self.watermark_size.setRange(1, 100)
+        self.watermark_size.setValue(10)  # Default 10%
+        self.watermark_size.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.watermark_size.setTickInterval(10)
+        watermark_layout.addRow("Size (%)", self.watermark_size)
+        
+        # Opacity slider
+        self.watermark_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.watermark_opacity.setRange(0, 100)
+        self.watermark_opacity.setValue(50)  # Default 50%
+        self.watermark_opacity.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.watermark_opacity.setTickInterval(10)
+        watermark_layout.addRow("Opacity (%)", self.watermark_opacity)
+        
+        # Colour selection for text
+        self.watermark_colour = QComboBox()
+        self.watermark_colour.addItem("White", "white")
+        self.watermark_colour.addItem("Black", "black")
+        watermark_layout.addRow("Colour", self.watermark_colour)
+        
+        # Margin
+        self.watermark_margin = QSpinBox()
+        self.watermark_margin.setRange(0, 200)
+        self.watermark_margin.setValue(20)
+        self.watermark_margin.setSuffix(" px")
+        watermark_layout.addRow("Margin", self.watermark_margin)
+        
+        form.addRow(self.watermark_group)
+        
+        # Connect signals
+        self.watermark_text_radio.toggled.connect(self._on_watermark_type_changed)
+        self.watermark_image_radio.toggled.connect(self._on_watermark_type_changed)
+        self._on_watermark_type_changed()
+        
         folder = QWidget()
         folder_row = QHBoxLayout(folder)
         folder_row.setContentsMargins(0, 0, 0, 0)
@@ -188,6 +272,26 @@ class ExportDialog(QDialog):
         self.size_mode.currentIndexChanged.connect(self._show_preset)
         self.long_side.valueChanged.connect(self._show_preset)
         self.template.textChanged.connect(self._show_preset)
+        
+        # Load saved watermark choices
+        self.watermark_group.setChecked(choices.get("watermark_enabled", False))
+        if choices.get("watermark_type") == "image":
+            self.watermark_image_radio.setChecked(True)
+        else:
+            self.watermark_text_radio.setChecked(True)
+        self.watermark_text.setText(choices.get("watermark_text", ""))
+        self.watermark_image_path.setText(choices.get("watermark_image", ""))
+        corner = choices.get("watermark_corner", "bottom_right")
+        index = self.watermark_corner.findData(corner)
+        if index >= 0:
+            self.watermark_corner.setCurrentIndex(index)
+        self.watermark_size.setValue(choices.get("watermark_size", 10))
+        self.watermark_opacity.setValue(choices.get("watermark_opacity", 50))
+        self.watermark_margin.setValue(choices.get("watermark_margin", 20))
+        colour = choices.get("watermark_colour", "white")
+        index = self.watermark_colour.findData(colour)
+        if index >= 0:
+            self.watermark_colour.setCurrentIndex(index)
 
     def _fill_presets(self, name=None):
         """The presets there are, showing `name` if the controls are still as it says."""
@@ -326,14 +430,36 @@ class ExportDialog(QDialog):
         folder = QFileDialog.getExistingDirectory(self, "Export to Folder", self.folder.text())
         if folder:
             self.folder.setText(folder)
+    
+    def _choose_watermark_image(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select Watermark Image", "", "PNG Images (*.png)"
+        )
+        if path:
+            self.watermark_image_path.setText(path)
+    
+    def _on_watermark_type_changed(self):
+        is_text = self.watermark_text_radio.isChecked()
+        self.watermark_text.setEnabled(is_text)
+        self.watermark_image_path.setEnabled(not is_text)
+        self.watermark_image_browse.setEnabled(not is_text)
+        self.watermark_colour.setEnabled(is_text)
 
     def options(self):
+        watermark_enabled = self.watermark_group.isChecked()
         return ExportOptions(
             format=self.format.currentData(),
             bits=self.bits.currentData(),
             quality=self.quality.value(),
             max_side=self.long_side.value() if self.size_mode.currentData() else None,
             name_template=self.template.text() if self.batch else DEFAULT_TEMPLATE,
+            watermark_text=self.watermark_text.text() if watermark_enabled and self.watermark_text_radio.isChecked() else "",
+            watermark_image=self.watermark_image_path.text() if watermark_enabled and self.watermark_image_radio.isChecked() and self.watermark_image_path.text() else None,
+            watermark_corner=self.watermark_corner.currentData(),
+            watermark_size=self.watermark_size.value() / 100.0,
+            watermark_opacity=self.watermark_opacity.value() / 100.0,
+            watermark_margin=self.watermark_margin.value(),
+            watermark_colour=self.watermark_colour.currentData(),
         )
 
     def destination(self):
@@ -356,6 +482,16 @@ class ExportDialog(QDialog):
                 "folder": self.folder.text(),
                 # For one photo, as it was: the next batch's
                 "name_template": self.template.text(),
+                # Watermark choices
+                "watermark_enabled": self.watermark_group.isChecked(),
+                "watermark_type": "text" if self.watermark_text_radio.isChecked() else "image",
+                "watermark_text": self.watermark_text.text(),
+                "watermark_image": self.watermark_image_path.text(),
+                "watermark_corner": self.watermark_corner.currentData(),
+                "watermark_size": self.watermark_size.value(),
+                "watermark_opacity": self.watermark_opacity.value(),
+                "watermark_margin": self.watermark_margin.value(),
+                "watermark_colour": self.watermark_colour.currentData(),
             }
         )
         super().accept()

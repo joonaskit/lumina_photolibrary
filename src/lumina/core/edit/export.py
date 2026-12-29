@@ -16,18 +16,22 @@ Every file has an sRGB ICC profile. 16 bits are for PNG and TIFF; Pillow can't w
 
 import os
 import struct
+import subprocess
 import tempfile
 import zlib
 from functools import lru_cache
 
 import numpy as np
-from PIL import Image, ImageCms
+from PIL import Image, ImageCms, ImageDraw, ImageFont
 
 from lumina.core.edit import pipeline, source
 from lumina.core.edit.export_options import ExportOptions
 from lumina.core.errors import PhotoError
 
 _ROWS_PER_STRIP = 64
+
+# Cache for the system font path
+_font_path_cache = None
 
 
 class ExportExists(PhotoError):
@@ -75,8 +79,159 @@ def export(
     _check_size(destination, options, linear.shape[1], linear.shape[0], params)
     pixels = pipeline.render(linear, params, bits=options.bits, full=full, camera=camera)
     check_stop()
+    # Apply watermark if requested
+    if options.watermark_text or options.watermark_image:
+        pixels = _apply_watermark(pixels, options, destination)
+    check_stop()
     _write(pixels, destination, options, replace, source_path, check_stop)
     return destination
+
+
+def _apply_watermark(pixels, options, destination):
+    """Apply a watermark to the rendered pixels array.
+
+    pixels: numpy array of shape (height, width, 3) with dtype uint8 or uint16
+    options: ExportOptions with watermark settings
+    destination: path for error reporting
+    Returns: modified pixels array
+    """
+    height, width = pixels.shape[:2]
+    short_side = min(height, width)
+    
+    # Determine watermark size based on the short side of the photo
+    watermark_size_px = int(short_side * options.watermark_size)
+    
+    if options.watermark_image:
+        # Image watermark
+        try:
+            watermark_img = Image.open(options.watermark_image)
+            if watermark_img.mode != 'RGBA':
+                watermark_img = watermark_img.convert('RGBA')
+            
+            # Scale the watermark image
+            aspect = watermark_img.height / watermark_img.width
+            new_width = watermark_size_px
+            new_height = int(watermark_size_px * aspect)
+            watermark_img = watermark_img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+            
+            # Apply opacity
+            if options.watermark_opacity < 1.0:
+                alpha = watermark_img.split()[-1]
+                alpha = alpha.point(lambda p: int(p * options.watermark_opacity))
+                watermark_img.putalpha(alpha)
+            
+        except (OSError, FileNotFoundError) as e:
+            raise PhotoError(destination, f"Cannot load watermark image '{options.watermark_image}': {e}")
+    elif options.watermark_text:
+        # Text watermark
+        watermark_img = _render_text_watermark(
+            options.watermark_text,
+            watermark_size_px,
+            options.watermark_colour,
+            options.watermark_opacity
+        )
+    else:
+        return pixels
+    
+    # Calculate position based on corner
+    img_width, img_height = watermark_img.size
+    margin = options.watermark_margin
+    
+    if options.watermark_corner == "top_left":
+        x, y = margin, margin
+    elif options.watermark_corner == "top_right":
+        x, y = width - img_width - margin, margin
+    elif options.watermark_corner == "bottom_left":
+        x, y = margin, height - img_height - margin
+    elif options.watermark_corner == "bottom_right":
+        x, y = width - img_width - margin, height - img_height - margin
+    elif options.watermark_corner == "centre":
+        x, y = (width - img_width) // 2, (height - img_height) // 2
+    else:
+        x, y = width - img_width - margin, height - img_height - margin
+    
+    # Convert pixels to PIL Image, paste watermark, convert back
+    if pixels.dtype == np.uint16:
+        # For 16-bit, we need to handle it carefully
+        pil_image = Image.fromarray((pixels / 257).astype(np.uint8), "RGB")
+        pil_image.paste(watermark_img, (x, y), watermark_img)
+        result = np.array(pil_image).astype(np.uint16) * 257
+    else:
+        pil_image = Image.fromarray(pixels, "RGB")
+        pil_image.paste(watermark_img, (x, y), watermark_img)
+        result = np.array(pil_image)
+    
+    return result
+
+
+def _render_text_watermark(text, size_px, colour, opacity):
+    """Render text as a watermark image using Pillow.
+    
+    Returns: RGBA PIL Image
+    """
+    # Get the system font
+    font = _get_system_font(size_px)
+    
+    # Create a temporary image to measure text
+    temp_img = Image.new('RGBA', (10, 10), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(temp_img)
+    bbox = draw.textbbox((0, 0), text, font=font)
+    text_width = bbox[2] - bbox[0]
+    text_height = bbox[3] - bbox[1]
+    
+    # Create the watermark image
+    padding = 10
+    img_width = text_width + 2 * padding
+    img_height = text_height + 2 * padding
+    watermark_img = Image.new('RGBA', (img_width, img_height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(watermark_img)
+    
+    # Set text colour
+    if colour == "white":
+        fill = (255, 255, 255, int(255 * opacity))
+    else:
+        fill = (0, 0, 0, int(255 * opacity))
+    
+    draw.text((padding, padding), text, font=font, fill=fill)
+    
+    return watermark_img
+
+
+@lru_cache(maxsize=1)
+def _get_system_font(size_px):
+    """Get the system's sans-serif font, cached for the process.
+    
+    Falls back to Pillow's default font if fontconfig is not available.
+    """
+    global _font_path_cache
+    
+    if _font_path_cache is None:
+        try:
+            result = subprocess.run(
+                ['fc-match', '-f', '%{file}', 'sans-serif'],
+                capture_output=True,
+                text=True,
+                timeout=5
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                _font_path_cache = result.stdout.strip()
+            else:
+                _font_path_cache = False
+        except (subprocess.SubprocessError, FileNotFoundError):
+            _font_path_cache = False
+    
+    if _font_path_cache:
+        try:
+            return ImageFont.truetype(_font_path_cache, size_px)
+        except (OSError, IOError):
+            pass
+    
+    # Fall back to Pillow's built-in font
+    try:
+        return ImageFont.load_default(size_px)
+    except TypeError:
+        # Older Pillow versions don't support size parameter
+        return ImageFont.load_default()
 
 
 # A classic TIFF holds 32-bit offsets: its pixels and its header must end below 4 GiB
