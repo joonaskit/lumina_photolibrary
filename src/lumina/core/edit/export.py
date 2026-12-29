@@ -105,8 +105,8 @@ def _apply_watermark(pixels, options, destination):
         # Image watermark
         try:
             watermark_img = Image.open(options.watermark_image)
-            if watermark_img.mode != 'RGBA':
-                watermark_img = watermark_img.convert('RGBA')
+            if watermark_img.mode != "RGBA":
+                watermark_img = watermark_img.convert("RGBA")
 
             # Scale the watermark image
             aspect = watermark_img.height / watermark_img.width
@@ -122,8 +122,7 @@ def _apply_watermark(pixels, options, destination):
 
         except (OSError, FileNotFoundError) as e:
             raise PhotoError(
-                destination,
-                f"Cannot load watermark image '{options.watermark_image}': {e}"
+                destination, f"Cannot load watermark image '{options.watermark_image}': {e}"
             ) from e
     elif options.watermark_text:
         # Text watermark
@@ -131,7 +130,7 @@ def _apply_watermark(pixels, options, destination):
             options.watermark_text,
             watermark_size_px,
             options.watermark_colour,
-            options.watermark_opacity
+            options.watermark_opacity,
         )
     else:
         return pixels
@@ -176,7 +175,7 @@ def _render_text_watermark(text, size_px, colour, opacity):
     font = _get_system_font(size_px)
 
     # Create a temporary image to measure text
-    temp_img = Image.new('RGBA', (10, 10), (0, 0, 0, 0))
+    temp_img = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
     draw = ImageDraw.Draw(temp_img)
     bbox = draw.textbbox((0, 0), text, font=font)
     text_width = bbox[2] - bbox[0]
@@ -186,7 +185,7 @@ def _render_text_watermark(text, size_px, colour, opacity):
     padding = 10
     img_width = text_width + 2 * padding
     img_height = text_height + 2 * padding
-    watermark_img = Image.new('RGBA', (img_width, img_height), (0, 0, 0, 0))
+    watermark_img = Image.new("RGBA", (img_width, img_height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(watermark_img)
 
     # Set text colour
@@ -211,10 +210,10 @@ def _get_system_font(size_px):
     if _font_path_cache is None:
         try:
             result = subprocess.run(
-                ['fc-match', '-f', '%{file}', 'sans-serif'],
+                ["fc-match", "-f", "%{file}", "sans-serif"],
                 capture_output=True,
                 text=True,
-                timeout=5
+                timeout=5,
             )
             if result.returncode == 0 and result.stdout.strip():
                 _font_path_cache = result.stdout.strip()

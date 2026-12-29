@@ -218,15 +218,18 @@ def test_watermark_image_round_trip():
     assert restored.watermark_corner == "centre"
 
 
-@pytest.mark.parametrize("field, value", [
-    ("watermark_corner", "invalid_corner"),
-    ("watermark_size", -0.1),
-    ("watermark_size", 1.5),
-    ("watermark_opacity", -0.1),
-    ("watermark_opacity", 1.5),
-    ("watermark_margin", -1),
-    ("watermark_colour", "red"),
-])
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("watermark_corner", "invalid_corner"),
+        ("watermark_size", -0.1),
+        ("watermark_size", 1.5),
+        ("watermark_opacity", -0.1),
+        ("watermark_opacity", 1.5),
+        ("watermark_margin", -1),
+        ("watermark_colour", "red"),
+    ],
+)
 def test_invalid_watermark_values_are_default(field, value):
     """Test that invalid watermark values fall back to defaults."""
     result = ExportOptions.from_dict({field: value})
@@ -242,7 +245,7 @@ def test_watermark_check_validation():
         watermark_size=0.5,
         watermark_opacity=0.8,
         watermark_margin=10,
-        watermark_colour="black"
+        watermark_colour="black",
     ).check()
 
     # Invalid corner
