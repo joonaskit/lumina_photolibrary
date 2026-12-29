@@ -173,3 +173,95 @@ def test_a_template_round_trips_and_an_unusable_one_is_the_default():
     assert ExportOptions.from_dict(json.loads(json.dumps(options.to_dict()))) == options
     assert ExportOptions.from_dict({"name_template": "{new}"}) == ExportOptions()
     assert ExportOptions.from_dict({"name_template": 3}) == ExportOptions()
+
+
+# Watermark option tests
+
+
+def test_watermark_defaults():
+    """Test that watermark fields have correct defaults."""
+    options = ExportOptions()
+    assert options.watermark_text == ""
+    assert options.watermark_image is None
+    assert options.watermark_corner == "bottom_right"
+    assert options.watermark_size == 0.1
+    assert options.watermark_opacity == 0.5
+    assert options.watermark_margin == 20
+    assert options.watermark_colour == "white"
+
+
+def test_watermark_round_trip_through_json():
+    """Test that watermark options round-trip through JSON."""
+    options = ExportOptions(
+        watermark_text="My Watermark",
+        watermark_corner="top_left",
+        watermark_size=0.15,
+        watermark_opacity=0.7,
+        watermark_margin=30,
+        watermark_colour="black",
+    )
+    options.check()
+
+    restored = ExportOptions.from_dict(json.loads(json.dumps(options.to_dict())))
+    assert restored == options
+
+
+def test_watermark_image_round_trip():
+    """Test that watermark image path round-trips through JSON."""
+    options = ExportOptions(watermark_image="/path/to/watermark.png", watermark_corner="centre")
+    options.check()
+
+    restored = ExportOptions.from_dict(json.loads(json.dumps(options.to_dict())))
+    assert restored.watermark_image == "/path/to/watermark.png"
+    assert restored.watermark_corner == "centre"
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("watermark_corner", "invalid_corner"),
+        ("watermark_size", -0.1),
+        ("watermark_size", 1.5),
+        ("watermark_opacity", -0.1),
+        ("watermark_opacity", 1.5),
+        ("watermark_margin", -1),
+        ("watermark_colour", "red"),
+    ],
+)
+def test_invalid_watermark_values_are_default(field, value):
+    """Test that invalid watermark values fall back to defaults."""
+    result = ExportOptions.from_dict({field: value})
+    default = ExportOptions()
+    assert getattr(result, field) == getattr(default, field)
+
+
+def test_watermark_check_validation():
+    """Test that check() validates watermark fields."""
+    # Valid options should pass
+    ExportOptions(
+        watermark_corner="top_left",
+        watermark_size=0.5,
+        watermark_opacity=0.8,
+        watermark_margin=10,
+        watermark_colour="black",
+    ).check()
+
+    # Invalid corner
+    with pytest.raises(ValueError, match="unknown watermark corner"):
+        ExportOptions(watermark_corner="invalid").check()
+
+    # Invalid size
+    with pytest.raises(ValueError, match="watermark_size"):
+        ExportOptions(watermark_size=2.0).check()
+
+    # Invalid opacity
+    with pytest.raises(ValueError, match="watermark_opacity"):
+        ExportOptions(watermark_opacity=1.5).check()
+
+    # Invalid margin
+    with pytest.raises(ValueError, match="watermark_margin"):
+        ExportOptions(watermark_margin=-5).check()
+
+    # Invalid colour
+    with pytest.raises(ValueError, match="watermark_colour"):
+        ExportOptions(watermark_colour="red").check()
