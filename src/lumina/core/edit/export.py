@@ -124,7 +124,7 @@ def _apply_watermark(pixels, options, destination):
             raise PhotoError(
                 destination,
                 f"Cannot load watermark image '{options.watermark_image}': {e}"
-            )
+            ) from e
     elif options.watermark_text:
         # Text watermark
         watermark_img = _render_text_watermark(
