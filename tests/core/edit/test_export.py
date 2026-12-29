@@ -292,16 +292,18 @@ def test_a_tiff_too_large_for_its_format_is_refused_naming_the_file(photo, out, 
 
 # Watermark tests
 
+
 def test_text_watermark_is_applied(photo, out):
     """Test that a text watermark is applied to the exported image."""
     destination = out / "watermarked.jpg"
     options = ExportOptions(
-        "jpeg", 8,
+        "jpeg",
+        8,
         watermark_text="Test Watermark",
         watermark_corner="bottom_right",
         watermark_size=0.1,
         watermark_opacity=0.5,
-        watermark_colour="white"
+        watermark_colour="white",
     )
 
     export(photo, Params(), destination, options)
@@ -327,16 +329,17 @@ def test_image_watermark_is_applied(photo, out, tmp_path):
     """Test that an image watermark is applied to the exported image."""
     # Create a simple watermark image
     watermark_path = tmp_path / "watermark.png"
-    wm_image = Image.new('RGBA', (20, 20), (255, 0, 0, 128))  # Semi-transparent red
+    wm_image = Image.new("RGBA", (20, 20), (255, 0, 0, 128))  # Semi-transparent red
     wm_image.save(watermark_path)
 
     destination = out / "watermarked_img.jpg"
     options = ExportOptions(
-        "jpeg", 8,
+        "jpeg",
+        8,
         watermark_image=str(watermark_path),
         watermark_corner="top_left",
         watermark_size=0.2,
-        watermark_opacity=0.7
+        watermark_opacity=0.7,
     )
 
     export(photo, Params(), destination, options)
@@ -354,11 +357,7 @@ def test_no_watermark_by_default(photo, out):
 
     # Export with explicit empty watermark
     dest2 = out / "no_watermark2.jpg"
-    options2 = ExportOptions(
-        "jpeg", 8,
-        watermark_text="",
-        watermark_image=None
-    )
+    options2 = ExportOptions("jpeg", 8, watermark_text="", watermark_image=None)
     export(photo, Params(), dest2, options2)
 
     with Image.open(destination) as img1, Image.open(dest2) as img2:
@@ -374,11 +373,12 @@ def test_watermark_corner_positions(photo, out):
     for corner in corners:
         destination = out / f"watermark_{corner}.jpg"
         options = ExportOptions(
-            "jpeg", 8,
+            "jpeg",
+            8,
             watermark_text="Test",
             watermark_corner=corner,
             watermark_size=0.15,
-            watermark_opacity=0.8
+            watermark_opacity=0.8,
         )
         export(photo, Params(), destination, options)
         assert destination.exists()
@@ -388,11 +388,12 @@ def test_watermark_16bit_png(photo, out):
     """Test that watermark works with 16-bit PNG."""
     destination = out / "watermark_16.png"
     options = ExportOptions(
-        "png", 16,
+        "png",
+        16,
         watermark_text="16-bit Test",
         watermark_corner="bottom_right",
         watermark_size=0.1,
-        watermark_opacity=0.5
+        watermark_opacity=0.5,
     )
 
     export(photo, Params(), destination, options)
@@ -406,11 +407,12 @@ def test_watermark_16bit_tiff(photo, out):
     """Test that watermark works with 16-bit TIFF."""
     destination = out / "watermark_16.tif"
     options = ExportOptions(
-        "tiff", 16,
+        "tiff",
+        16,
         watermark_text="16-bit Test",
         watermark_corner="bottom_right",
         watermark_size=0.1,
-        watermark_opacity=0.5
+        watermark_opacity=0.5,
     )
 
     export(photo, Params(), destination, options)
@@ -423,10 +425,7 @@ def test_watermark_16bit_tiff(photo, out):
 def test_missing_watermark_image_fails(photo, out):
     """Test that a missing watermark image file causes an error."""
     destination = out / "missing_wm.jpg"
-    options = ExportOptions(
-        "jpeg", 8,
-        watermark_image="/nonexistent/path/watermark.png"
-    )
+    options = ExportOptions("jpeg", 8, watermark_image="/nonexistent/path/watermark.png")
 
     with pytest.raises(PhotoError) as raised:
         export(photo, Params(), destination, options)
@@ -437,14 +436,11 @@ def test_missing_watermark_image_fails(photo, out):
 def test_watermark_original_unchanged(photo, out):
     """Test that the original photo is not modified by watermarking."""
     import hashlib
+
     original_hash = hashlib.sha256(photo.read_bytes()).hexdigest()
 
     destination = out / "watermarked.jpg"
-    options = ExportOptions(
-        "jpeg", 8,
-        watermark_text="Test",
-        watermark_corner="bottom_right"
-    )
+    options = ExportOptions("jpeg", 8, watermark_text="Test", watermark_corner="bottom_right")
 
     export(photo, Params(), destination, options)
 

@@ -177,6 +177,7 @@ def test_a_template_round_trips_and_an_unusable_one_is_the_default():
 
 # Watermark option tests
 
+
 def test_watermark_defaults():
     """Test that watermark fields have correct defaults."""
     options = ExportOptions()
@@ -197,7 +198,7 @@ def test_watermark_round_trip_through_json():
         watermark_size=0.15,
         watermark_opacity=0.7,
         watermark_margin=30,
-        watermark_colour="black"
+        watermark_colour="black",
     )
     options.check()
 
@@ -207,10 +208,7 @@ def test_watermark_round_trip_through_json():
 
 def test_watermark_image_round_trip():
     """Test that watermark image path round-trips through JSON."""
-    options = ExportOptions(
-        watermark_image="/path/to/watermark.png",
-        watermark_corner="centre"
-    )
+    options = ExportOptions(watermark_image="/path/to/watermark.png", watermark_corner="centre")
     options.check()
 
     restored = ExportOptions.from_dict(json.loads(json.dumps(options.to_dict())))
