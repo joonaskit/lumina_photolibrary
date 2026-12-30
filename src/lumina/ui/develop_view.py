@@ -92,6 +92,7 @@ from lumina.ui import mask_frame, settings
 from lumina.ui.controls import ScrollStrip, ValueSlider, wheel_when_focused
 from lumina.ui.crop_frame import dragged, dragged_to_ratio, reshaped
 from lumina.ui.curve_editor import CurveEditor
+from lumina.ui.flow_layout import FlowLayout
 from lumina.ui.histogram import Histogram
 from lumina.ui.image_view import ImageView
 from lumina.ui.lens_dialog import LensDialog
@@ -1294,7 +1295,8 @@ class DevelopView(QWidget):
         self.presets = QComboBox()
         self.presets.activated.connect(self._on_preset_chosen)
         layout.addWidget(self.presets)
-        row = QHBoxLayout()
+        # Wraps onto more rows rather than overflow the fixed panel width (#188)
+        row = FlowLayout()
         self.import_preset_button = QPushButton("Import Preset…")
         self.import_preset_button.clicked.connect(self.import_presets)
         self.export_preset_button = QPushButton("Export Preset…")

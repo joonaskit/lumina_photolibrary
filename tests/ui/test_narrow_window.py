@@ -40,6 +40,18 @@ def test_the_window_stays_narrow_at_the_compact_density(qtbot, service):
     assert window.minimumSizeHint().width() < HALF_A_SCREEN
 
 
+def test_the_window_opens_within_the_screen(qtbot, service):
+    """The default size is clamped to the screen: at a high DPI scale the logical
+    screen can be smaller than the default, and the window would hang off its edge
+    (#188). The offscreen screen is 800x800, smaller than the 1280x820 default."""
+    window = MainWindow(service)
+    qtbot.addWidget(window)
+    window.show()
+    available = window.screen().availableGeometry()
+    assert window.width() <= available.width()
+    assert window.height() <= available.height()
+
+
 def test_at_a_narrow_width_every_filter_can_be_reached(qtbot):
     bar = FilterBar()
     qtbot.addWidget(bar)

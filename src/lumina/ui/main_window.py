@@ -296,7 +296,14 @@ class MainWindow(QMainWindow):
         self.reports = reports
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(style.app_icon())
-        self.resize(style.px(1280), style.px(820))
+        # The default size within what the screen shows: at a high DPI scale the
+        # logical screen can be smaller than the default, and the window would hang
+        # off its edge (#188)
+        available = self.screen().availableGeometry()
+        self.resize(
+            min(style.px(1280), available.width()),
+            min(style.px(820), available.height()),
+        )
 
         self.model = LibraryModel(service, search, self)
         self.session = DevelopSession(service, self, exporter)

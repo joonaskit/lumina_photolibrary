@@ -1492,6 +1492,15 @@ def test_the_styles_are_in_the_grid_and_the_presets_alone_in_the_combo(qtbot, wi
     settled(qtbot, window)
 
 
+def test_the_preset_buttons_fit_the_fixed_panel(qtbot, window):
+    """The preset buttons wrap inside the fixed-width panel rather than set a card
+    wider than it, which the scroll area would clip at its right edge (#188)."""
+    open_editor(qtbot, window)
+    scroll = window.develop.panel_scroll
+    card = scroll.widget()
+    assert card.minimumSizeHint().width() <= scroll.width()
+
+
 def test_choosing_a_style_applies_it_as_one_change(qtbot, window):
     open_editor(qtbot, window)
     window.session.commit(Params(exposure=0.5))
